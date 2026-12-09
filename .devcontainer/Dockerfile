@@ -67,6 +67,8 @@ RUN BUILDARCH=$(uname -m) && \
         echo "shellcheck: Unsupported architecture: ${BUILDARCH}"; exit 1; \
     fi
 
+RUN mv "shellcheck-v${SHELLCHECK_VERSION}/shellcheck" /tmp/tools/shellcheck
+
 # 実行環境
 FROM public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal
 
@@ -85,7 +87,7 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 COPY --from=builder /tmp/tools/actionlint /usr/local/bin/
 COPY --from=builder /tmp/tools/ghalint /usr/local/bin/
 COPY --from=builder /tmp/tools/hadolint /usr/local/bin/
-COPY --from=builder /tmp/tools/shellcheck-v0.11.0/shellcheck /usr/local/bin/
+COPY --from=builder /tmp/tools/shellcheck /usr/local/bin/
 
 # 開発に必要な基本ツールのインストール
 RUN dnf update -y && \

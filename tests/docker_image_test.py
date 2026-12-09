@@ -6,6 +6,8 @@ import pytest
 import testinfra
 from testinfra.host import Host
 
+from dependency_versions import COMMANDS, expected_versions, installed_version
+
 
 @pytest.fixture(scope="session")
 def host() -> Host:
@@ -35,67 +37,18 @@ def host() -> Host:
         subprocess.call([docker_bin, "rm", "-f", docker_id])  # noqa: S603
 
 
-def test_actionlint_is_installed(host: Host) -> None:
-    """Test if actionlint is installed and has the correct version."""
-    cmd = host.run("actionlint --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "1.7.12" in cmd.stdout  # noqa: S101
+@pytest.fixture(scope="session")
+def versions() -> dict[str, str]:
+    """Read the pins once for this image test run."""
+    return expected_versions()
 
 
-def test_ghalint_is_installed(host: Host) -> None:
-    """Test if ghalint is installed and has the correct version."""
-    cmd = host.run("ghalint -v")
-    assert cmd.rc == 0  # noqa: S101
-    assert "1.5.6" in cmd.stdout  # noqa: S101
-
-
-def test_hadolint_is_installed(host: Host) -> None:
-    """Test if hadolint is installed and has the correct version."""
-    cmd = host.run("hadolint --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "2.14.0" in cmd.stdout  # noqa: S101
-
-
-def test_shellcheck_is_installed(host: Host) -> None:
-    """Test if shellcheck is installed and has the correct version."""
-    cmd = host.run("shellcheck --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "0.11.0" in cmd.stdout  # noqa: S101
-
-
-def test_aws_cli_is_installed(host: Host) -> None:
-    """Test if AWS CLI is installed and has the correct version."""
-    cmd = host.run("aws --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "2.34.57" in cmd.stdout  # noqa: S101
-
-
-def test_cfn_lint_is_installed(host: Host) -> None:
-    """Test if cfn-lint is installed and has the correct version."""
-    cmd = host.run("cfn-lint --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "1.51.1" in cmd.stdout  # noqa: S101
-
-
-def test_yamllint_is_installed(host: Host) -> None:
-    """Test if yamllint is installed and has the correct version."""
-    cmd = host.run("yamllint --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "1.38.0" in cmd.stdout  # noqa: S101
-
-
-def test_markdownlint_is_installed(host: Host) -> None:
-    """Test if markdownlint is installed and has the correct version."""
-    cmd = host.run("markdownlint-cli2 --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "0.22.1" in cmd.stdout  # noqa: S101
-
-
-def test_secretlint_is_installed(host: Host) -> None:
-    """Test if secretlint is installed and has the correct version."""
-    cmd = host.run("secretlint --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "13.0.2" in cmd.stdout  # noqa: S101
+@pytest.mark.parametrize("name", COMMANDS)
+def test_installed_version(host: Host, versions: dict[str, str], name: str) -> None:
+    """Verify the installed tool reports the exact pinned version."""
+    cmd = host.run(COMMANDS[name])
+    assert cmd.rc == 0, cmd.stderr  # noqa: S101
+    assert installed_version(name, cmd.stdout) == versions[name]  # noqa: S101
 
 
 FILE_MODE_EXECUTABLE = 0o755
