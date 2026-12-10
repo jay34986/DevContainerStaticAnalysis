@@ -28,5 +28,5 @@ jobs:
         with:
           globs: |
             **/*.md
-            !.github/prompts/*.md
+            !.github/prompts/**/*.md
           config: config/.markdownlint.yml

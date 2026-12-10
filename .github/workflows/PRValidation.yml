@@ -121,12 +121,18 @@ jobs:
           import os
           import sys
 
-          jobs = json.loads(os.environ["JOBS"])
+          try:
+              jobs = json.loads(os.environ["JOBS"])
+          except (KeyError, json.JSONDecodeError):
+              sys.exit("Missing or malformed JOBS JSON")
+          if not isinstance(jobs, dict):
+              sys.exit("JOBS JSON must be an object")
+
           required_jobs = ("unit", "image", "dockerfile", "actions", "markdown", "shell", "yaml")
           decision = jobs.get("changes", {})
           plan = decision.get("outputs", {})
-          valid_plan = decision.get("result") == "success" and all(
-              plan.get(job) in {"true", "false"} for job in required_jobs
+          valid_plan = decision.get("result") == "success" and isinstance(plan, dict) and all(
+              plan.get(job) in ("true", "false") for job in required_jobs
           )
           failed = not valid_plan
           if not valid_plan:
@@ -141,7 +147,8 @@ jobs:
                   failed |= not required or result != "success"
 
           if not failed:
-              print("All required jobs succeeded" if "true" in plan.values() else "No verification required")
+              print("All required jobs succeeded" if any(plan[job] == "true" for job in required_jobs)
+                    else "No verification required")
           sys.exit(int(failed))
           PY
 

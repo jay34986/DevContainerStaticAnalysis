@@ -7,36 +7,51 @@ from collections.abc import Iterable
 
 JOBS = frozenset({"unit", "image", "dockerfile", "actions", "markdown", "shell", "yaml"})
 
+PATH_JOBS = {
+    "config/.markdownlint.yml": {"image", "markdown", "yaml"},
+    "config/yamllint_config.yml": {"image", "yaml"},
+    "config/.secretlintrc.json": {"image"},
+    ".github/dependabot.yml": {"actions", "unit", "yaml"},
+    "scripts/jev_review.py": {"unit"},
+    "config/jev-review.json": {"unit"},
+}
+
+UNIT_ONLY_TESTS = {
+    "tests/test_dependency_versions.py",
+    "tests/test_jev_review.py",
+    "tests/test_ci_changes.py",
+    "tests/test_ci_gate.py",
+    "tests/test_ci_pytest.py",
+    "tests/test_ci_shellcheck.py",
+}
+
 
 def jobs_for_path(path: str) -> frozenset[str]:
-    """Treat unclassified inputs conservatively and union mixed changes."""
+    """Combine directory and lint rules, running every job for unknown paths."""
     if path.startswith(".github/workflows/") or path in {
         "scripts/ci_changes.py",
         "scripts/ci_pytest.py",
+        "scripts/ci_shellcheck.py",
     }:
         return JOBS
+
+    jobs = set(PATH_JOBS.get(path, ()))
     if path.startswith(".devcontainer/"):
-        return frozenset({"image", "unit", "dockerfile"})
-    if path in {"tests/test_dependency_versions.py", "tests/test_jev_review.py",
-                "scripts/jev_review.py", "config/jev-review.json"}:
-        return frozenset({"unit"})
+        jobs.update(("image", "unit", "dockerfile"))
     if path.startswith("tests/"):
-        return frozenset({"image", "unit"})
-    if path == "config/.markdownlint.yml":
-        return frozenset({"image", "markdown", "yaml"})
-    if path == "config/yamllint_config.yml":
-        return frozenset({"image", "yaml"})
-    if path == "config/.secretlintrc.json":
-        return frozenset({"image"})
-    if path == ".github/dependabot.yml":
-        return frozenset({"actions", "unit", "yaml"})
+        jobs.add("unit")
+        if path not in UNIT_ONLY_TESTS:
+            jobs.add("image")
     if path.startswith(".githooks/") or path.endswith(".sh"):
-        return frozenset({"shell"})
-    if path.startswith(".github/prompts/") and path.endswith(".md"):
-        return frozenset()
-    if path.endswith(".md"):
-        return frozenset({"markdown"})
-    if path in {"LICENSE", ".gitignore"} or path.startswith("images/"):
+        jobs.add("shell")
+    markdown = path.endswith(".md")
+    prompt = markdown and path.startswith(".github/prompts/")
+    if markdown and not prompt:
+        jobs.add("markdown")
+
+    if jobs:
+        return frozenset(jobs)
+    if prompt or path in {"LICENSE", ".gitignore"} or path.startswith("images/"):
         return frozenset()
     return JOBS
 

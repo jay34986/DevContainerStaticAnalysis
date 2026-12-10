@@ -11,19 +11,27 @@ PR の変更判定はベースコミットの分類器で実行します。
 | 変更パス | 必要な検証 |
 | --- | --- |
 | `.devcontainer/**` | Docker-free 単体テスト、Hadolint、イメージビルド・スキャン・テスト |
-| `tests/test_dependency_versions.py`、Jev の実装・単体テスト・JSON 設定 | Docker-free 単体テスト |
+| バージョン・CI の単体テスト、Jev の実装・単体テスト・JSON 設定 | Docker-free 単体テスト |
 | その他の `tests/**`（イメージテスト、バージョン比較、Linter fixture を含む） | Docker-free 単体テスト、イメージビルド・スキャン・テスト |
 | `config/yamllint_config.yml` | Yamllint、イメージビルド・スキャン・テスト |
 | `config/.markdownlint.yml` | Markdownlint、Yamllint、イメージビルド・スキャン・テスト |
 | `config/.secretlintrc.json` | イメージビルド・スキャン・テスト |
 | `.github/dependabot.yml` | Actionlint、Ghalint、Yamllint、Docker-free 単体テスト |
 | `.github/workflows/**`、CI 制御スクリプト、未分類パス | 全検証 |
-| `.githooks/**`、その他の `*.sh` | ShellCheck |
+| `.githooks/**`、`*.sh` | ShellCheck |
 | `README.md`、その他の Markdown（プロンプトを除く） | Markdownlint |
-| `images/**`、`LICENSE`、`.gitignore`、Markdown プロンプト | 検証なし |
+| `images/**` のうち上記 Lint の対象外のファイル、`LICENSE`、`.gitignore`、Markdown プロンプト | 検証なし |
 
-複数のパスに該当する場合は必要なジョブを合算します。Docker-free ジョブはリポジトリルートから
-`python -m pytest` でバージョン検証と Jev を含む単体テストを収集し、実行します。
+1 ファイルが複数の条件に該当する場合も、複数ファイルが変わる場合も、必要なジョブを合算します。
+たとえば `.devcontainer/setup.sh` は DevContainer の検証と ShellCheck の両方を起動します。
+Git hook の削除や種類の変更も拾うため、`.githooks/` 配下の変更で ShellCheck を起動します。
+実際の ShellCheck は Git が追跡する通常ファイルのうち、対応するシェルの shebang がある hook や
+`*.sh` を検査します。シェルが明示されていない `*.sh` も検査します。
+Markdownlint のプロンプト除外はサブディレクトリにも適用します。
+
+Docker-free ジョブはリポジトリルートから `python -m pytest` でバージョン検証、Jev、CI の判定を含む
+単体テストを収集し、実行します。ゲートのテストはワークフローの実行ステップを YAML から読み取ります。
+pytest プラグインのテストは一時ディレクトリで pytest を起動し、終了コードと診断を確認します。
 イメージジョブは新規ビルドした `dev-container:test` に対して、バージョン・バイナリ確認と
 8 種類の Linter の正常系・異常系を実行します。どちらも件数を固定せず、収集と実行を
 別のステップにし、空の収集、収集エラー、テスト失敗、スキップ、選択除外、xfail を拒否します。
