@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class LinterCase:
+    """Describe one CLI invocation and a valid and invalid input for it."""
+
     name: str
     command: tuple[str, ...]
     filename: str
@@ -46,11 +48,8 @@ MARKDOWN_DOCUMENT = "# Linter fixture\n\n{}\n"
 # The payload resembles a PEM key to SecretLint, but encodes invalid ASN.1
 # and contains no key material. Build it at runtime so repository scans don't
 # mistake the test source for a leaked key.
-DUMMY_PEM = (
-    "-----BEGIN " + "PRIVATE KEY-----\n"
-    + "MI" + "0" * 126 + "\n"
-    + "-----END " + "PRIVATE KEY-----\n"
-)
+PEM_LABEL = "PRIVATE KEY"
+DUMMY_PEM = f"-----BEGIN {PEM_LABEL}-----\nMI{'0' * 126}\n-----END {PEM_LABEL}-----\n"
 
 LINTER_CASES = (
     LinterCase(
@@ -67,7 +66,10 @@ LINTER_CASES = (
         ("actionlint", "-color=false", WORKFLOW_PATH),
         WORKFLOW_PATH,
         WORKFLOW,
-        WORKFLOW.replace("    timeout-minutes:", "    needs: missing\n    timeout-minutes:"),
+        WORKFLOW.replace(
+            "    timeout-minutes:",
+            "    needs: missing\n    timeout-minutes:",
+        ),
         1,
         r'needs job "missing".*\[job-needs\]',
     ),
@@ -100,7 +102,14 @@ LINTER_CASES = (
     ),
     LinterCase(
         "yamllint",
-        ("yamllint", "--format", "parsable", "--config-file", "yamllint_config.yml", "sample.yml"),
+        (
+            "yamllint",
+            "--format",
+            "parsable",
+            "--config-file",
+            "yamllint_config.yml",
+            "sample.yml",
+        ),
         "sample.yml",
         YAML_DOCUMENT.format("a" * 131),
         YAML_DOCUMENT.format("a" * 132),
@@ -120,7 +129,14 @@ LINTER_CASES = (
     ),
     LinterCase(
         "secretlint",
-        ("secretlint", "--secretlintrc", ".secretlintrc.json", "--no-color", "--no-terminalLink", "sample.txt"),
+        (
+            "secretlint",
+            "--secretlintrc",
+            ".secretlintrc.json",
+            "--no-color",
+            "--no-terminalLink",
+            "sample.txt",
+        ),
         "sample.txt",
         "This fixture contains only public information.\n",
         DUMMY_PEM,

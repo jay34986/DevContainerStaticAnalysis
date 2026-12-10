@@ -8,10 +8,9 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 import testinfra
-from testinfra.host import Host
-
 from dependency_versions import COMMANDS, expected_versions, installed_version
 from linter_behavior import LINTER_CASES, LinterCase
+from testinfra.host import Host
 
 
 @pytest.fixture(scope="session")
@@ -84,15 +83,29 @@ def lint_workdir(host: Host) -> Iterator[PurePosixPath]:
 
 
 @pytest.mark.parametrize("case", LINTER_CASES, ids=lambda case: case.name)
-@pytest.mark.parametrize("violation", (False, True), ids=("valid", "violation"))
-def test_linter_behavior(host: Host, lint_workdir: PurePosixPath, case: LinterCase, violation: bool) -> None:
+@pytest.mark.parametrize("violation", [False, True], ids=("valid", "violation"))
+def test_linter_behavior(
+    host: Host,
+    lint_workdir: PurePosixPath,
+    case: LinterCase,
+    *,
+    violation: bool,
+) -> None:
     """Run the installed CLI and distinguish rule violations from execution errors."""
     fixture = lint_workdir / case.filename
     host.check_output("mkdir -p -- %s", str(fixture.parent))
-    host.check_output("printf %%s %s > %s", case.invalid if violation else case.valid, str(fixture))
+    host.check_output(
+        "printf %%s %s > %s",
+        case.invalid if violation else case.valid,
+        str(fixture),
+    )
     if case.config:
         source = Path(__file__).resolve().parents[1] / "config" / case.config
-        host.check_output("printf %%s %s > %s", source.read_text(encoding="utf-8"), str(lint_workdir / case.config))
+        host.check_output(
+            "printf %%s %s > %s",
+            source.read_text(encoding="utf-8"),
+            str(lint_workdir / case.config),
+        )
 
     command = shlex.join(("env", f"HOME={lint_workdir}", "LC_ALL=C", *case.command))
     result = host.run(f"cd %s && {command}", str(lint_workdir))
