@@ -1,0 +1,179 @@
+---
+name: PR Validation
+
+on:  # yamllint disable-line rule:truthy
+  pull_request:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  changes:
+    name: Determine required CI jobs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      unit: ${{ steps.plan.outputs.unit }}
+      image: ${{ steps.plan.outputs.image }}
+      dockerfile: ${{ steps.plan.outputs.dockerfile }}
+      actions: ${{ steps.plan.outputs.actions }}
+      markdown: ${{ steps.plan.outputs.markdown }}
+      shell: ${{ steps.plan.outputs.shell }}
+      yaml: ${{ steps.plan.outputs.yaml }}
+    steps:
+      - name: Checkout event commit and history
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: "false"
+      - name: Classify changed paths
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" != pull_request ]]; then
+            python3 -I scripts/ci_changes.py
+          elif git cat-file -e "${BASE_SHA}:scripts/ci_changes.py"; then
+            git show "${BASE_SHA}:scripts/ci_changes.py" > "${RUNNER_TEMP}/ci_changes.py"
+            python3 -I "${RUNNER_TEMP}/ci_changes.py"
+          else
+            git merge-base "${BASE_SHA}" "${HEAD_SHA}" > /dev/null
+            echo "Base has no CI classifier. Running every check."
+            for job in unit image dockerfile actions markdown shell yaml; do
+              echo "${job}=true" >> "${GITHUB_OUTPUT}"
+            done
+          fi
+
+  unit:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.unit != 'false') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/JevReviewTests.yml
+
+  image:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.image != 'false') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/DockerImageScan.yml
+
+  dockerfile:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.dockerfile != 'false') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/DockerfileLint.yml
+
+  actions:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.actions != 'false') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/GitHubActionsLint.yml
+
+  markdown:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.markdown != 'false') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/MarkdownLint.yml
+
+  shell:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.shell != 'false') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/Shellcheck.yml
+
+  yaml:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.yaml != 'false') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/yamllint.yml
+
+  gate:
+    name: PR Validation Gate
+    needs: [changes, unit, image, dockerfile, actions, markdown, shell, yaml]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Evaluate required job results
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          python3 -I - <<'PY'
+          import json
+          import os
+          import sys
+
+          try:
+              jobs = json.loads(os.environ["JOBS"])
+          except (KeyError, json.JSONDecodeError):
+              sys.exit("Missing or malformed JOBS JSON")
+          if not isinstance(jobs, dict):
+              sys.exit("JOBS JSON must be an object")
+
+          required_jobs = ("unit", "image", "dockerfile", "actions", "markdown", "shell", "yaml")
+          decision = jobs.get("changes", {})
+          plan = decision.get("outputs", {})
+          valid_plan = decision.get("result") == "success" and isinstance(plan, dict) and all(
+              plan.get(job) in ("true", "false") for job in required_jobs
+          )
+          failed = not valid_plan
+          if not valid_plan:
+              print(f"Change detection failed or returned an incomplete plan ({decision.get('result', 'missing')})")
+          for job in required_jobs:
+              result = jobs.get(job, {}).get("result", "missing")
+              required = not valid_plan or plan[job] == "true"
+              if not required and result == "skipped":
+                  print(f"{job}: not required (skipped)")
+              else:
+                  print(f"{job}: {result} ({'required' if required else 'unexpected execution'})")
+                  failed |= not required or result != "success"
+
+          if not failed:
+              print("All required jobs succeeded" if any(plan[job] == "true" for job in required_jobs)
+                    else "No verification required")
+          sys.exit(int(failed))
+          PY
+
+  publish-sarif:
+    name: Publish Grype SARIF on develop
+    needs: image
+    if: >-
+      github.ref == 'refs/heads/develop' && github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout trusted develop commit
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          persist-credentials: "false"
+      - name: Download this run's report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: devcontainer-security
+          path: ${{ runner.temp }}/security-reports
+      - name: Upload Grype report
+        uses: github/codeql-action/upload-sarif@7211b7c8077ea37d8641b6271f6a365a22a5fbfa  # v4.36.0
+        with:
+          sarif_file: ${{ runner.temp }}/security-reports/grype.sarif
