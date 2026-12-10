@@ -1,12 +1,17 @@
 """Test module for verifying the Docker image configuration and installed tools."""
 
+import re
+import shlex
 import subprocess
+from collections.abc import Iterator
+from pathlib import Path, PurePosixPath
 
 import pytest
 import testinfra
 from testinfra.host import Host
 
 from dependency_versions import COMMANDS, expected_versions, installed_version
+from linter_behavior import LINTER_CASES, LinterCase
 
 
 @pytest.fixture(scope="session")
@@ -66,3 +71,33 @@ def test_binaries_exist(host: Host) -> None:
     for binary in binaries:
         assert host.file(binary).exists  # noqa: S101
         assert host.file(binary).mode == FILE_MODE_EXECUTABLE  # noqa: S101
+
+
+@pytest.fixture
+def lint_workdir(host: Host) -> Iterator[PurePosixPath]:
+    """Create an isolated working directory inside the test container."""
+    directory = PurePosixPath(host.check_output("mktemp -d"))
+    try:
+        yield directory
+    finally:
+        host.check_output("rm -rf -- %s", str(directory))
+
+
+@pytest.mark.parametrize("case", LINTER_CASES, ids=lambda case: case.name)
+@pytest.mark.parametrize("violation", (False, True), ids=("valid", "violation"))
+def test_linter_behavior(host: Host, lint_workdir: PurePosixPath, case: LinterCase, violation: bool) -> None:
+    """Run the installed CLI and distinguish rule violations from execution errors."""
+    fixture = lint_workdir / case.filename
+    host.check_output("mkdir -p -- %s", str(fixture.parent))
+    host.check_output("printf %%s %s > %s", case.invalid if violation else case.valid, str(fixture))
+    if case.config:
+        source = Path(__file__).resolve().parents[1] / "config" / case.config
+        host.check_output("printf %%s %s > %s", source.read_text(encoding="utf-8"), str(lint_workdir / case.config))
+
+    command = shlex.join(("env", f"HOME={lint_workdir}", "LC_ALL=C", *case.command))
+    result = host.run(f"cd %s && {command}", str(lint_workdir))
+    output = f"{result.stdout}\n{result.stderr}"
+    expected_rc = case.violation_rc if violation else 0
+    assert result.rc == expected_rc, output  # noqa: S101
+    if violation:
+        assert re.search(case.diagnostic, output, re.MULTILINE), output  # noqa: S101
