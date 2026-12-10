@@ -4,13 +4,7 @@ name: Yamllint
 run-name: Yamllint
 
 on:  # yamllint disable-line rule:truthy
-  push:
-    branches:
-      - develop
-    paths:
-      - ".github/dependabot.yml"
-      - ".github/workflows/*.yml"
-      - "config/*.yml"
+  workflow_call:
   workflow_dispatch:
 
 defaults:
@@ -30,4 +24,4 @@ jobs:
           persist-credentials: "false"
 
       - name: Running yamllint
-        run: yamllint -c config/yamllint_config.yml .github/workflows/*.yml config/*.yml
+        run: yamllint -c config/yamllint_config.yml .github/dependabot.yml .github/workflows/*.yml config/*.yml

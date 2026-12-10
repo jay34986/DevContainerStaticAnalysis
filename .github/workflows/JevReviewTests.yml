@@ -1,39 +1,40 @@
 ---
-name: Jev Review Tests
+name: Python Unit Tests
 
 on:  # yamllint disable-line rule:truthy
-  pull_request:
-    paths:
-      - "scripts/jev_review.py"
-      - "tests/test_jev_review.py"
-      - "config/jev-review.json"
-      - ".github/workflows/JevReviewTests.yml"
-      - ".github/workflows/DependabotJevReview.yml"
-  push:
-    branches: [develop]
-    paths:
-      - "scripts/jev_review.py"
-      - "tests/test_jev_review.py"
-      - "config/jev-review.json"
-      - ".github/workflows/JevReviewTests.yml"
-      - ".github/workflows/DependabotJevReview.yml"
+  workflow_call:
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTEST_ADDOPTS: ""
 
 jobs:
   test:
-    name: Jev review unit tests
+    name: Docker-free unit tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: "false"
-      - name: Run offline unit tests
-        run: python3 -m unittest discover -s tests -p 'test_jev_review.py' -v
+      - name: Install Python test dependencies
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/ci-venv"
+          "${RUNNER_TEMP}/ci-venv/bin/python" -m pip install pytest-testinfra==10.2.2
+      - name: Collect Docker-free tests
+        run: |
+          source "${RUNNER_TEMP}/ci-venv/bin/activate"
+          python -m pytest -p scripts.ci_pytest -o addopts= --collect-only tests --ignore=tests/docker_image_test.py
+      - name: Run Docker-free tests
+        run: |
+          source "${RUNNER_TEMP}/ci-venv/bin/activate"
+          python -m pytest -p scripts.ci_pytest -o addopts= -v tests --ignore=tests/docker_image_test.py

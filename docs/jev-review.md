@@ -7,7 +7,7 @@
 自動マージ、PAT、追加のLLMは使用しません。
 
 対象のDependabot設定は `develop` 向けの npm / pip / Docker / GitHub Actions です。
-既存CIは主に `develop` のpushと手動実行であり、PRの依存更新テストを保証しません。
+`develop` / `main` 向け PR の検証は、独立した [PR Validation](pr-validation.md) が担います。
 調査時のGitHubブランチAPIは `develop` を `protected: false`、必須チェックなしと返しました。
 詳細な保護設定APIは連携権限不足（403）、ruleset APIは接続ツールの対象外でした。
 Actionsによる承認許可設定もこの環境では確認できていません。
@@ -17,12 +17,7 @@ Jev thresholds → SHA / PR状態再確認 → dry-run / ENABLE_AUTO_APPROVE →
 CIは必須ゲートにせず、Summaryには常に `CI: NOT_REQUIRED` と表示します。
 `required_checks` とCI取得・判定ロジックは削除しました。CI成功を意味する表示ではありません。
 
-develop → mainでは、別途、厳格なCIおよびBranch Protection / Rulesetを適用する予定です。
-Required status checks、DevContainer build、Testinfra、security scan（SBOM / Grype）、
-必要なlint/testの強化は別Issue・別作業とし、今回の変更には含めません。
-
-追加の `Jev Review Tests` は判定コードの単体テストであり、依存パッケージの互換性テストではありません。
-既存のDockerイメージテストは今回変更していません。
+Required status checks の設定、Branch Protection / Ruleset の適用は #204 で扱います。
 
 ## Secrets と Variables
 
@@ -73,11 +68,9 @@ Docker / Actions更新は決定論的precheckでHUMANに確定し、Jev APIを�
 Dependabotの管理対象ファイルを追加する際は、このフィルターも更新してください。
 手動・自動とも同じPython実装を使用します。`ENABLE_AUTO_APPROVE=false` を維持してください。
 
-`Jev Review Tests` は判定スクリプト、単体テスト、JSON設定、追加した2つのワークフローが
-変更されたPRまたは `develop` へのpushだけで自動実行します。
-両ワークフローとも `workflow_dispatch` による手動実行はパス条件に制限されません。
-パス条件でスキップされるテストを全PRの必須チェックにすると、未実行のままマージを妨げるため、
-`Jev review unit tests` を全PR共通の必須チェックには指定しないでください。
+Jev の単体テストは、`PR Validation` から呼び出す `Python Unit Tests` で実行します。
+このワークフローの手動実行や、下記の `unittest` による独立実行も利用できます。
+全 PR 共通の必須チェックには集約ジョブ `PR Validation Gate` を使用します。
 
 Secretsを持つジョブはベースSHAをcheckoutし、PRコードを実行・インストールしません。
 手動実行はデフォルトブランチのコードを使います。

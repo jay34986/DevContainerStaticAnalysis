@@ -4,11 +4,7 @@ name: Lint and Validate Dockerfile
 run-name: Linting and Validation Dockerfile on ${{ github.ref_name }}
 
 on:  # yamllint disable-line rule:truthy
-  push:
-    branches:
-      - develop
-    paths:
-      - ".devcontainer/Dockerfile"
+  workflow_call:
   workflow_dispatch:
 
 defaults:

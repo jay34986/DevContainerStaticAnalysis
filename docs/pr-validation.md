@@ -1,0 +1,90 @@
+# PR 検証と品質ゲート
+
+`PR Validation` は `develop` / `main` 向けの PR、`develop` への push、手動実行で動きます。
+ワークフローにパスフィルターを設定せず、ジョブの実行要否を Git の差分から決定します。
+PR ではベースと head の共通祖先からの差分、push ではイベントの更新前後の差分を取ります。
+ファイル名は NUL 区切りで処理し、リネームは削除と追加の両方を判定します。
+PR の変更判定はベースコミットの分類器で実行します。
+ベースに分類器がまだない導入時は、Git が共通祖先を特定できれば全検証を実行します。
+手動実行でも全検証を実行できます。従来の個別ワークフローの手動起動も利用できます。
+
+| 変更パス | 必要な検証 |
+| --- | --- |
+| `.devcontainer/**` | Docker-free 単体テスト、Hadolint、イメージビルド・スキャン・テスト |
+| `tests/test_dependency_versions.py`、Jev の実装・単体テスト・JSON 設定 | Docker-free 単体テスト |
+| その他の `tests/**`（イメージテスト、バージョン比較、Linter fixture を含む） | Docker-free 単体テスト、イメージビルド・スキャン・テスト |
+| `config/yamllint_config.yml` | Yamllint、イメージビルド・スキャン・テスト |
+| `config/.markdownlint.yml` | Markdownlint、Yamllint、イメージビルド・スキャン・テスト |
+| `config/.secretlintrc.json` | イメージビルド・スキャン・テスト |
+| `.github/dependabot.yml` | Actionlint、Ghalint、Yamllint、Docker-free 単体テスト |
+| `.github/workflows/**`、CI 制御スクリプト、未分類パス | 全検証 |
+| `.githooks/**`、その他の `*.sh` | ShellCheck |
+| `README.md`、その他の Markdown（プロンプトを除く） | Markdownlint |
+| `images/**`、`LICENSE`、`.gitignore`、Markdown プロンプト | 検証なし |
+
+複数のパスに該当する場合は必要なジョブを合算します。Docker-free ジョブはリポジトリルートから
+`python -m pytest` でバージョン検証と Jev を含む単体テストを収集し、実行します。
+イメージジョブは新規ビルドした `dev-container:test` に対して、バージョン・バイナリ確認と
+8 種類の Linter の正常系・異常系を実行します。どちらも件数を固定せず、収集と実行を
+別のステップにし、空の収集、収集エラー、テスト失敗、スキップ、選択除外、xfail を拒否します。
+
+## PR Validation Gate
+
+品質ゲートは GitHub Actions の `needs` にあるジョブ結果を検査します。
+必要なジョブはすべて `success`、不要なジョブは `skipped` が必要です。
+必要なジョブの失敗・未実行・取消は集約ゲートの失敗として表示されます。
+変更判定が失敗した場合は、実行が取り消されていなければ全ジョブを試行し、集約ゲートは失敗します。
+ワークフロー全体が取り消され、集約ゲート自体が起動できない場合も、成功した必須チェックは得られません。
+
+Dependabot Jev Review は独立しており、通常の PR でのスキップや Jev の分類・承認結果を
+集約ゲートの入力にしません。通常の CI は Dependabot の PR でも同じ基準で動きます。
+
+## 実行権限と残存リスク
+
+PR のソースを処理するジョブは `contents: read`、資格情報を保存しない checkout を使用します。
+リポジトリ Secrets の参照・継承も行いません。集約ゲートは権限なしで動作し、checkout や
+テスト生成ファイルの読み込みを行いません。SARIF の公開は別ランナーで行い、
+信頼済みの `develop` push / 手動実行で、同じ実行のスキャン成果物だけを処理します。
+公開ジョブだけに `security-events: write` を付与し、Dependabot が起動した場合はスキップします。
+Actions はコミット SHA で固定します。
+
+PR が変更したテスト、pytest プラグイン、設定や workflow 自体は、テストの削除、判定の変更、
+同名チェックの偽装に使われる可能性があります。GitHub Actions の通常の `pull_request` では、
+ワークフロー定義も PR の変更の影響を受けます。#204 ではワークフローと検証基盤を
+保護対象に指定し、オーナーレビューと信頼済みワークフローの必須化を検討します。
+導入段階では PR の CI・テスト・Linter 設定の差分をレビューしてください。
+外部フォークの実行承認、マージ競合、ワークフロー全体のキャンセルも、
+集約ゲートの成功が取得できない要因です。
+
+## SBOM、脆弱性スキャンとトリアージ
+
+Syft が CycloneDX SBOM を作成し、Grype は重大度・修正の有無を問わず検出します。
+修正可能な脆弱性への絞り込みは適用せず、表、JSON、SARIF を出力します。SBOM とレポートは
+実行の `devcontainer-security` artifact で確認できます。ビルド、SBOM、DB を含むスキャンの
+実行や成果物の生成に失敗した場合は、必要なイメージジョブと集約ゲートが失敗します。
+SARIF の公開は信頼済み develop 上の別ジョブで、その結果はジョブ一覧に表示されます。
+
+現段階では検出件数・重大度による機械的な失敗を設定しません。従来も検出による
+失敗条件がなく、比較可能なベースラインと承認済み例外台帳がまだないためです。
+この間は、同一 Grype DB で得たベースと PR の結果を可能な範囲で比較し、
+**新規・悪化した High/Critical で修正可能な指摘**をマージ前レビューの優先対象とします。
+既存・修正未提供の High/Critical も影響と緩和策を評価し、担当者と再評価期限を記録します。
+例外は個別の Issue に CVE、パッケージ、対象バージョン、理由、緩和策、承認者と期限を記録し、
+全結果を表示したままレビューします。期限切れは再審査します。
+自動マージ（#204）有効化前に、同一 DB での差分比較と期限付き例外を含むゲートを検討します。
+
+- [Grype CLI と重大度・修正状態のオプション](https://oss.anchore.com/docs/reference/grype/cli/)
+- [Dependabot と GitHub Actions の権限](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-on-actions)
+
+## arm64
+
+Dockerfile はダウンロード先を `x86_64` / `aarch64` で切り替えます。
+公開リポジトリの標準 GitHub ホストランナー `ubuntu-24.04-arm` なら QEMU を介さず
+ネイティブでビルドと Testinfra を試行でき、標準ランナーの利用料は無料です。
+ビルド・イメージ読込・スキャン・テストをもう 1 つのランナーで行うため、
+使用ランナー時間・キャッシュ・同時実行枠の消費は増加します。並列のため待ち時間は実測が必要です。
+rpm/バイナリの配布状況、サードパーティ Action、スキャン、コールドビルド時間を
+未検証のため、この PR の必須ジョブへの追加は見送ります。
+後続 Issue で手動 arm64 を実行し、amd64 と比較したうえで必須化を判断します。
+
+- [GitHub ホストランナーの仕様と公開リポジトリの利用条件](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)

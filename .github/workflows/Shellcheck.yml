@@ -4,11 +4,7 @@ name: Lint and Validate Shell Scripts
 run-name: Linting and Validation Shell Scripts on ${{ github.ref_name }}
 
 on:  # yamllint disable-line rule:truthy
-  push:
-    branches:
-      - develop
-    paths:
-      - ".githooks/pre-commit"
+  workflow_call:
   workflow_dispatch:
 
 defaults:
@@ -28,4 +24,5 @@ jobs:
           persist-credentials: "false"
 
       - name: Running Shellcheck
-        run: shellcheck .githooks/pre-commit
+        run: |
+          git ls-files -z -- .githooks/pre-commit '*.sh' | xargs -0 -r shellcheck --

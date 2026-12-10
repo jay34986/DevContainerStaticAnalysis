@@ -4,11 +4,7 @@ name: Lint and Validate GitHub Actions Workflows
 run-name: Linting and Validation on ${{ github.ref_name }}
 
 on:  # yamllint disable-line rule:truthy
-  push:
-    branches:
-      - develop
-    paths:
-      - ".github/workflows/*.yml"
+  workflow_call:
   workflow_dispatch:
 
 defaults:
@@ -34,7 +30,7 @@ jobs:
         run: bash <(curl https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) latest /usr/local/bin
 
       - name: Running actionlint
-        run: actionlint .github/workflows/*.yml
+        run: actionlint
 
   Ghalint:
     runs-on: ubuntu-24.04
