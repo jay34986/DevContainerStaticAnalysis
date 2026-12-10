@@ -24,4 +24,6 @@ jobs:
           persist-credentials: "false"
 
       - name: Running yamllint
-        run: yamllint -c config/yamllint_config.yml .github/dependabot.yml .github/workflows/*.yml config/*.yml
+        run: |
+          git ls-files -z -- .github/dependabot.yml '.github/workflows/*.yml' '.github/workflows/*.yaml' \
+            'config/*.yml' 'config/*.yaml' | xargs -0 -r yamllint -c config/yamllint_config.yml --
