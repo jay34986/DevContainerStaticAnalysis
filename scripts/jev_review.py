@@ -102,7 +102,7 @@ def request_json(url: str, token: str, payload: JSONValue = None) -> JSONValue:
         url,
         data=None if payload is None else json.dumps(payload).encode(),
         headers={
-            "Authorization": f"Bearer {token}",
+            **({"Authorization": f"Bearer {token}"} if token else {}),
             "Content-Type": "application/json",
             "Accept": "application/vnd.github+json"
             if url.startswith("https://api.github.com/")
@@ -133,24 +133,22 @@ def request_json(url: str, token: str, payload: JSONValue = None) -> JSONValue:
         raise ReviewError(message) from None
 
 
-class GitHub:
-    """Read repository data and submit commit-bound reviews through GitHub."""
+class ReadOnlyGitHub:
+    """Read repository data through the bounded GitHub client."""
 
-    def __init__(self, repository: str, token: str) -> None:
+    def __init__(self, repository: str, token: str, *, allow_anonymous: bool = False) -> None:
         """Validate the repository identifier and retain API credentials."""
-        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository) or not token:
+        if (not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+                or any(part in {".", ".."} for part in repository.split("/"))
+                or not (token or allow_anonymous)):
             message = "Missing GitHub token or invalid repository"
             raise ReviewError(message)
         self.repository = repository
         self.token = token
 
-    def get(self, path: str, payload: JSONValue = None) -> JSONValue:
-        """Read JSON or submit a JSON payload to a repository API endpoint."""
-        return request_json(
-            f"https://api.github.com/repos/{self.repository}/{path}",
-            self.token,
-            payload,
-        )
+    def get(self, path: str) -> JSONValue:
+        """Read a repository endpoint."""
+        return request_json(f"https://api.github.com/repos/{self.repository}/{path}", self.token)
 
     def pages(self, path: str, key: str | None = None) -> list[JSONObject]:
         """Collect bounded pages of API records, rejecting incomplete results."""
@@ -159,8 +157,8 @@ class GitHub:
             data = self.get(
                 f"{path}{'&' if '?' in path else '?'}per_page={PAGE_SIZE}&page={page}",
             )
-            items = json_object(data)[key] if key else data
-            if not isinstance(items, list):
+            items = json_object(data).get(key) if key else data
+            if not isinstance(items, list) or len(items) > PAGE_SIZE:
                 message = "Invalid paginated GitHub response"
                 raise ReviewError(message)
             result.extend(json_object(item) for item in items)
@@ -171,15 +169,32 @@ class GitHub:
 
     def content(self, filename: str, sha: str) -> str:
         """Read a manifest as text from a fixed commit without executing it."""
+        if not re.fullmatch(r"[0-9a-f]{40}", sha) or sha == "0" * 40:
+            raise ReviewError("Expected a fixed commit SHA")
         data = json_object(
             self.get(f"contents/{urllib.parse.quote(filename, safe='/')}?ref={sha}"),
         )
         if data.get("type") != "file" or data.get("encoding") != "base64":
             message = "Missing manifest content"
             raise ReviewError(message)
-        return base64.b64decode(json_string(data["content"]), validate=False).decode(
-            "utf-8",
-        )
+        try:
+            encoded = json_string(data.get("content")).replace("\n", "")
+            raw = base64.b64decode(encoded, validate=True)
+            if type(data.get("size")) is not int or len(raw) != data["size"]:
+                raise ReviewError("Incomplete manifest content")
+            return raw.decode("utf-8")
+        except ValueError:
+            raise ReviewError("Invalid manifest encoding") from None
+
+
+class GitHub(ReadOnlyGitHub):
+    """Also support the existing commit-bound Jev review submission."""
+
+    def get(self, path: str, payload: JSONValue = None) -> JSONValue:
+        """Read a repository endpoint or submit a review payload."""
+        if payload is None:
+            return super().get(path)
+        return request_json(f"https://api.github.com/repos/{self.repository}/{path}", self.token, payload)
 
 
 def boolean(value: str) -> bool:
@@ -298,20 +313,24 @@ def package_manifest(content: str) -> tuple[JSONObject, Dependencies]:
     return data, dependencies
 
 
-def requirement_manifest(content: str) -> Dependencies:
+def requirement_manifest(content: str, *, describe_unsupported: bool = False) -> Dependencies:
     """Extract exact Python requirements, rejecting unsupported declarations."""
     dependencies: Dependencies = {}
     for line in content.splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         match = re.fullmatch(
-            r"([A-Za-z0-9_.-]+)==([0-9]+\.[0-9]+\.[0-9]+)",
+            (r"([A-Za-z0-9_.-]+)((?:===?|[<>~=!]|[ \t]).+)" if describe_unsupported
+             else r"([A-Za-z0-9_.-]+)==([0-9]+\.[0-9]+\.[0-9]+)"),
             line.strip(),
         )
         if not match or ("development-tool", match[1]) in dependencies:
             message = "Unsupported or duplicate requirement; human review needed"
             raise ReviewError(message)
-        dependencies[("development-tool", match[1])] = match[2]
+        value = match[2]
+        if describe_unsupported and value.startswith("==") and not value.startswith("==="):
+            value = value[2:]
+        dependencies[("development-tool", match[1])] = value
     return dependencies
 
 
@@ -375,6 +394,13 @@ def dependency_changes(filename: str, before: str, after: str) -> list[JSONObjec
     return updates
 
 
+def review_file_allowed(name: str, config: JSONObject) -> bool:
+    """Apply the Jev allowlist and important-file policy."""
+    return name in config["allowed_files"] and not any(
+        fnmatch.fnmatchcase(name, pattern) for pattern in config["human_review_files"]
+    )
+
+
 def collect(
     gh: GitHub,
     pr: JSONObject,
@@ -388,11 +414,7 @@ def collect(
     reasons, dependencies = [], []
     for file in files:
         name = file["filename"]
-        allowed = name in config["allowed_files"] and not any(
-            fnmatch.fnmatchcase(name, pattern)
-            for pattern in config["human_review_files"]
-        )
-        if not allowed or file["status"] != "modified" or file.get("previous_filename"):
+        if not review_file_allowed(name, config) or file["status"] != "modified" or file.get("previous_filename"):
             reasons.append(f"Human review file: {name}")
             continue
         try:
