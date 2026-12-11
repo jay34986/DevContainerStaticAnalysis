@@ -25,7 +25,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: "false"
+      - name: Validate the generated README inventory
+        id: readme
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == pull_request && "${BASE_REF}" == main ]]; then
+            python3 scripts/generate_readme.py --check
+          fi
+          preview=$(mktemp -d .readme-preview.XXXXXX)/README.md
+          python3 scripts/generate_readme.py --validate --print > "${preview}"
+          test -s "${preview}"
+          echo "path=${preview}" >> "${GITHUB_OUTPUT}"
+      - name: Lint the generated README
+        uses: DavidAnson/markdownlint-cli2-action@ded1f9488f68a970bc66ea5619e13e9b52e601cd  # v23.2.0
+        with:
+          config: config/.markdownlint.yml
+          globs: ${{ steps.readme.outputs.path }}
       - name: Install Python test dependencies
         run: |
           python3 -m venv "${RUNNER_TEMP}/ci-venv"

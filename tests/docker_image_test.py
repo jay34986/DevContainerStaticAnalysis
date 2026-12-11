@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 import testinfra
-from dependency_versions import COMMANDS, expected_versions, installed_version
+from scripts.dependency_versions import COMMANDS, expected_versions, installed_version
 from linter_behavior import LINTER_CASES, LinterCase
 from testinfra.host import Host
 

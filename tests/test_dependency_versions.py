@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 import docker_image_test
-from dependency_versions import (
+from scripts.dependency_versions import (
     COMMANDS,
     DEVCONTAINER,
     PRESET,
@@ -67,6 +67,17 @@ def test_reject_unsupported_or_duplicate_pin(manifests, file, addition):
 def test_reject_invalid_npm_dependencies(manifests, deps):
     (manifests / "package.json").write_text('{"dependencies":{' + deps + '}}')
     with pytest.raises(ValueError):
+        expected_versions(manifests)
+
+
+def test_reject_tools_swapped_between_pip_and_pipx_manifests(manifests):
+    pipx = manifests / "requirements.txt"
+    bootstrap = manifests / "bootstrap-requirements.txt"
+    pipx_text = pipx.read_text()
+    pipx.write_text(bootstrap.read_text())
+    bootstrap.write_text(pipx_text)
+
+    with pytest.raises(ValueError, match=r"Missing or unsupported dependencies in requirements\.txt"):
         expected_versions(manifests)
 
 

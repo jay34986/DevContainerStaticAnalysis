@@ -8,16 +8,20 @@ from collections.abc import Iterable
 JOBS = frozenset({"unit", "image", "dockerfile", "actions", "markdown", "shell", "yaml"})
 
 PATH_JOBS = {
-    "config/.markdownlint.yml": {"image", "markdown", "yaml"},
+    "config/.markdownlint.yml": {"image", "markdown", "unit", "yaml"},
     "config/yamllint_config.yml": {"image", "yaml"},
     "config/.secretlintrc.json": {"image"},
     ".github/dependabot.yml": {"actions", "unit", "yaml"},
     "scripts/jev_review.py": {"unit"},
+    "scripts/dependency_versions.py": {"image", "unit"},
+    "scripts/generate_readme.py": {"unit"},
+    "README.md": {"unit"},
     "config/jev-review.json": {"unit"},
 }
 
 UNIT_ONLY_TESTS = {
     "tests/test_dependency_versions.py",
+    "tests/test_generate_readme.py",
     "tests/test_jev_review.py",
     "tests/test_ci_changes.py",
     "tests/test_ci_gate.py",

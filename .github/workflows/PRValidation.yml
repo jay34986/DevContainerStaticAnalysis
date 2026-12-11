@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      unit: ${{ steps.plan.outputs.unit }}
+      unit: ${{ steps.readme.outputs.unit || steps.plan.outputs.unit }}
       image: ${{ steps.plan.outputs.image }}
       dockerfile: ${{ steps.plan.outputs.dockerfile }}
       actions: ${{ steps.plan.outputs.actions }}
@@ -53,6 +53,23 @@ jobs:
             for job in unit image dockerfile actions markdown shell yaml; do
               echo "${job}=true" >> "${GITHUB_OUTPUT}"
             done
+          fi
+      - name: Require README validation independently of the base classifier
+        id: readme
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "${BASE_REF}" == main ]]; then
+            echo 'unit=true' >> "${GITHUB_OUTPUT}"
+          else
+            readme_change=$(git diff --name-only --no-renames --no-ext-diff --no-textconv "${BASE_SHA}...${HEAD_SHA}" -- \
+              README.md config/.markdownlint.yml)
+            if [[ -n "${readme_change}" ]]; then
+              echo 'unit=true' >> "${GITHUB_OUTPUT}"
+            fi
           fi
 
   unit:
