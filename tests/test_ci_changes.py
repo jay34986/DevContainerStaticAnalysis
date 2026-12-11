@@ -10,6 +10,8 @@ from scripts.ci_changes import JOBS, changed_paths, select_jobs
     ("paths", "expected"),
     [
         ([".devcontainer/requirements.txt"], {"image", "unit", "dockerfile"}),
+        ([".devcontainer/bootstrap-requirements.txt"], {"image", "unit", "dockerfile"}),
+        ([".devcontainer/Dockerfile"], {"image", "unit", "dockerfile"}),
         ([".devcontainer/package.json"], {"image", "unit", "dockerfile"}),
         ([".devcontainer/setup.sh"], {"image", "unit", "dockerfile", "shell"}),
         (["tests/helper.sh"], {"image", "unit", "shell"}),
@@ -23,7 +25,7 @@ from scripts.ci_changes import JOBS, changed_paths, select_jobs
         (["tests/docker_image_test.py"], {"image", "unit"}),
         (["tests/linter_behavior.py"], {"image", "unit"}),
         (["tests/fixtures/new-fixture.txt"], {"image", "unit"}),
-        (["config/.markdownlint.yml"], {"image", "markdown", "yaml"}),
+        (["config/.markdownlint.yml"], {"image", "markdown", "unit", "yaml"}),
         (["config/yamllint_config.yml"], {"image", "yaml"}),
         (["config/.secretlintrc.json"], {"image"}),
         ([".github/workflows/PRValidation.yml"], JOBS),

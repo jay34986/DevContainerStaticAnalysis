@@ -70,6 +70,17 @@ def test_reject_invalid_npm_dependencies(manifests, deps):
         expected_versions(manifests)
 
 
+def test_reject_tools_swapped_between_pip_and_pipx_manifests(manifests):
+    pipx = manifests / "requirements.txt"
+    bootstrap = manifests / "bootstrap-requirements.txt"
+    pipx_text = pipx.read_text()
+    pipx.write_text(bootstrap.read_text())
+    bootstrap.write_text(pipx_text)
+
+    with pytest.raises(ValueError, match=r"Missing or unsupported dependencies in requirements\.txt"):
+        expected_versions(manifests)
+
+
 @pytest.mark.parametrize(
     ("name", "output"),
     [

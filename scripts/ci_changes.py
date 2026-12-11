@@ -8,7 +8,7 @@ from collections.abc import Iterable
 JOBS = frozenset({"unit", "image", "dockerfile", "actions", "markdown", "shell", "yaml"})
 
 PATH_JOBS = {
-    "config/.markdownlint.yml": {"image", "markdown", "yaml"},
+    "config/.markdownlint.yml": {"image", "markdown", "unit", "yaml"},
     "config/yamllint_config.yml": {"image", "yaml"},
     "config/.secretlintrc.json": {"image"},
     ".github/dependabot.yml": {"actions", "unit", "yaml"},

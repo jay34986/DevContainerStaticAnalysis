@@ -89,6 +89,44 @@ def test_generate_updates_pins_and_preserves_handwritten_bytes(checkout):
     assert readme.read_bytes() == updated
 
 
+def test_new_runtime_rpms_are_rendered_and_builder_rpms_are_excluded(checkout):
+    dockerfile = checkout / ".devcontainer/Dockerfile"
+    contents = dockerfile.read_text().replace("RUN dnf update -y", "RUN dnf install -y builder-test-tool\nRUN dnf update -y", 1)
+    dockerfile.write_text(contents + "\nRUN dnf install -y wget test-tool-1.2.3\n")
+
+    result = generate(checkout, "--validate", "--print")
+    assert result.returncode == 0, result.stderr
+    assert "| wget | Resolved at build time |" in result.stdout
+    assert "| test-tool | 1.2.3 |" in result.stdout
+    assert "builder-test-tool" not in result.stdout
+
+
+@pytest.mark.parametrize("instruction", [
+    'RUN echo "Installing packages"; dnf install -y wget',
+    'RUN echo "Installing packages" && dnf install -y wget',
+    'RUN dnf install -y wget || dnf install -y curl',
+    'RUN if true; then dnf install -y wget; fi',
+    'RUN ["/usr/bin/dnf", "install", "-y", "wget"]',
+    'RUN <<EOF\ndnf install -y wget\nEOF',
+    'RUN /usr/bin/dnf-3 install -y wget',
+    'RUN dnf install -y $EXTRA_RPMS',
+    'RUN dnf install -y wget-1.2-3',
+    'RUN dnf install -y tool-2-compat',
+])
+def test_unsupported_runtime_rpm_commands_fail_without_writing(checkout, instruction):
+    dockerfile = checkout / ".devcontainer/Dockerfile"
+    dockerfile.write_text(dockerfile.read_text() + "\n" + instruction + "\n")
+    readme = checkout / "README.md"
+    original = readme.read_bytes()
+
+    for mode in ((), ("--check",), ("--validate", "--print")):
+        result = generate(checkout, *mode)
+        assert result.returncode == 1
+        assert "Unsupported Dockerfile RPM" in result.stderr
+        assert result.stdout == ""
+        assert readme.read_bytes() == original
+
+
 @pytest.mark.parametrize("markers", [
     END, BEGIN, f"{BEGIN}\n{BEGIN}\n{END}", f"{BEGIN}\n{END}\n{END}",
     f"{END}\n{BEGIN}", f"text {BEGIN}\n{END}",

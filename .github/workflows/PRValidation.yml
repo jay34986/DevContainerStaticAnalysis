@@ -65,7 +65,8 @@ jobs:
           if [[ "${BASE_REF}" == main ]]; then
             echo 'unit=true' >> "${GITHUB_OUTPUT}"
           else
-            readme_change=$(git diff --name-only --no-renames --no-ext-diff --no-textconv "${BASE_SHA}...${HEAD_SHA}" -- README.md)
+            readme_change=$(git diff --name-only --no-renames --no-ext-diff --no-textconv "${BASE_SHA}...${HEAD_SHA}" -- \
+              README.md config/.markdownlint.yml)
             if [[ -n "${readme_change}" ]]; then
               echo 'unit=true' >> "${GITHUB_OUTPUT}"
             fi

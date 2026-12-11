@@ -18,6 +18,13 @@ ARG_NAMES = {
     "SHELLCHECK_VERSION": "shellcheck",
     "AWSCLI_VERSION": "aws",
 }
+NPM_TOOLS = {"markdownlint-cli2", "npm", "secretlint", PRESET}
+PYTHON_MANIFEST_TOOLS = {
+    "requirements.txt": {"cfn-lint", "uv", "yamllint"},
+    "bootstrap-requirements.txt": {"pip", "pipx", "setuptools"},
+}
+RPM_COMMAND = re.compile(r"(?<![\w.-])(?:dnf(?:-?[345])?|microdnf|yum)(?![\w.-])")
+RPM_NAME = r"[a-zA-Z0-9][a-zA-Z0-9._+]*(?:-[a-zA-Z0-9._+]+)*"
 
 # Commands are independent of the expected values, including the path used
 # for each npm installation. Packages without a CLI expose installed metadata.
@@ -60,7 +67,8 @@ class BuildDefinitions:
 
 def _runtime_stage(dockerfile):
     # Collapse the Dockerfile's line continuations before reading instructions.
-    logical_lines = re.sub(r"\\[ \t]*\n[ \t]*", " ", dockerfile)
+    instructions = re.sub(r"(?m)^[ \t]*#.*\n", "", dockerfile)
+    logical_lines = re.sub(r"\\[ \t]*\n[ \t]*", " ", instructions)
     stages = list(re.finditer(r"(?im)^[ \t]*FROM[ \t]+(.*)$", logical_lines))
     stage = stages[-1] if stages else None
     image = re.fullmatch(
@@ -75,21 +83,33 @@ def _runtime_stage(dockerfile):
 
 
 def _runtime_rpms(runtime_stage):
+    """Read literal dnf install commands in the final stage's shell-form RUN chains."""
     pairs = []
-    for instruction in re.findall(r"(?im)^[ \t]*RUN[ \t]+(.*)$", runtime_stage):
-        for command in instruction.split("&&"):
-            if not re.match(r"\s*dnf\s+.*\binstall\b", command):
+    for line in runtime_stage.splitlines():
+        if not RPM_COMMAND.search(line):
+            continue
+        instruction = re.fullmatch(r"[ \t]*(?i:RUN)[ \t]+(.+)", line)
+        if not instruction:
+            raise ValueError(f"Unsupported Dockerfile RPM command outside a shell-form RUN: {line.strip()}")
+        for command in instruction[1].split("&&"):
+            command = command.strip()
+            if re.fullmatch(r"dnf\s+(?:update\s+-y|clean\s+all)", command):
                 continue
-            install = re.fullmatch(r"\s*dnf(?:\s+--releasever=[\w.-]+)?\s+install\s+-y\s+(.+)", command)
+            install = re.fullmatch(r"dnf(?:\s+--releasever=[\w.-]+)?\s+install\s+-y\s+([^;&|<>]+)", command)
             if not install:
-                raise ValueError(f"Unsupported Dockerfile dnf install: {command.strip()}")
+                raise ValueError(f"Unsupported Dockerfile RPM command: {command}")
             for token in install[1].split():
-                # An RPM name may contain hyphens. A numeric suffix specifies its version.
+                # This Dockerfile uses NAME or NAME-VERSION with a numeric version.
                 name, *pin = re.split(r"-(?=[0-9])", token, maxsplit=1)
-                if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", name) or (pin and not re.fullmatch(RELEASE, pin[0])):
+                if not re.fullmatch(RPM_NAME, name) or (pin and not re.fullmatch(RELEASE, pin[0])):
                     raise ValueError(f"Unsupported Dockerfile RPM: {token}")
                 pairs.append((name, pin[0] if pin else None))
     return unique_map(pairs)
+
+
+def _require_tools(filename, names, expected):
+    if names != expected:
+        raise ValueError(f"Missing or unsupported dependencies in {filename}: {sorted(names ^ expected)}")
 
 
 def read_build_definitions(directory=DEVCONTAINER):
@@ -102,8 +122,10 @@ def read_build_definitions(directory=DEVCONTAINER):
         if not isinstance(value, str) or not re.fullmatch(TRIPLE, value):
             raise ValueError(f"Invalid npm pin for {name}: {value!r}")
         pairs.append((name, value))
+    _require_tools("package.json", package["dependencies"].keys(), NPM_TOOLS)
 
-    for filename in ("requirements.txt", "bootstrap-requirements.txt"):
+    for filename, tools in PYTHON_MANIFEST_TOOLS.items():
+        manifest_pins = []
         for raw in (directory / filename).read_text(encoding="utf-8").splitlines():
             line = raw.strip()
             if not line or line.startswith("#"):
@@ -111,7 +133,10 @@ def read_build_definitions(directory=DEVCONTAINER):
             match = re.fullmatch(rf"([a-zA-Z0-9_.-]+)==({RELEASE})", line)
             if not match:
                 raise ValueError(f"Invalid pin in {filename}: {line!r}")
-            pairs.append(match.groups())
+            manifest_pins.append(match.groups())
+        pins = unique_map(manifest_pins)
+        _require_tools(filename, pins.keys(), tools)
+        pairs.extend(pins.items())
 
     dockerfile = (directory / "Dockerfile").read_text(encoding="utf-8")
     for arg, tool in ARG_NAMES.items():

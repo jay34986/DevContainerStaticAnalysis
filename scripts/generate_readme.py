@@ -127,7 +127,10 @@ def main() -> int:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--check", action="store_true", help="fail if README differs from generated output")
     modes.add_argument("--validate", action="store_true", help="validate inputs and render without checking for drift")
+    parser.add_argument("--print", action="store_true", help="write the rendered README to stdout with --validate")
     args = parser.parse_args()
+    if args.print and not args.validate:
+        parser.error("--print requires --validate")
 
     path = ROOT / "README.md"
     try:
@@ -141,7 +144,9 @@ def main() -> int:
             sys.stdout.writelines(diff)
             print("README is out of date. Run python3 scripts/generate_readme.py.", file=sys.stderr)
             return 1
-        if not (args.check or args.validate) and current != expected:
+        if args.print:
+            sys.stdout.buffer.write(expected.encode("utf-8"))
+        elif not (args.check or args.validate) and current != expected:
             write_readme(path, expected)
     except (OSError, ValueError) as exc:
         print(f"README generation failed: {exc}", file=sys.stderr)
