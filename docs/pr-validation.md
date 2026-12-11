@@ -11,7 +11,8 @@ PR の変更判定はベースコミットの分類器で実行します。
 | 変更パス | 必要な検証 |
 | --- | --- |
 | `.devcontainer/**` | Docker-free 単体テスト、Hadolint、イメージビルド・スキャン・テスト |
-| バージョン・CI の単体テスト、Jev の実装・単体テスト・JSON 設定 | Docker-free 単体テスト |
+| README 生成スクリプト、バージョン・README 生成・CI の単体テスト、Jev の実装・単体テスト・JSON 設定 | Docker-free 単体テスト |
+| `scripts/dependency_versions.py` | Docker-free 単体テスト、イメージビルド・スキャン・テスト |
 | その他の `tests/**`（イメージテスト、バージョン比較、Linter fixture を含む） | Docker-free 単体テスト、イメージビルド・スキャン・テスト |
 | `config/yamllint_config.yml` | Yamllint、イメージビルド・スキャン・テスト |
 | `config/.markdownlint.yml` | Markdownlint、Yamllint、イメージビルド・スキャン・テスト |
@@ -19,7 +20,8 @@ PR の変更判定はベースコミットの分類器で実行します。
 | `.github/dependabot.yml` | Actionlint、Ghalint、Yamllint、Docker-free 単体テスト |
 | `.github/workflows/**`、CI 制御スクリプト、未分類パス | 全検証 |
 | `.githooks/**`、`*.sh` | ShellCheck |
-| `README.md`、その他の Markdown（プロンプトを除く） | Markdownlint |
+| `README.md` | Markdownlint、Docker-free 単体テスト |
+| その他の Markdown（プロンプトを除く） | Markdownlint |
 | `images/**` のうち上記 Lint の対象外のファイル、`LICENSE`、`.gitignore`、Markdown プロンプト | 検証なし |
 
 1 ファイルが複数の条件に該当する場合も、複数ファイルが変わる場合も、必要なジョブを合算します。
@@ -35,6 +37,34 @@ pytest プラグインのテストは一時ディレクトリで pytest を起�
 イメージジョブは新規ビルドした `dev-container:test` に対して、バージョン・バイナリ確認と
 8 種類の Linter の正常系・異常系を実行します。どちらも件数を固定せず、収集と実行を
 別のステップにし、空の収集、収集エラー、テスト失敗、スキップ、選択除外、xfail を拒否します。
+
+## README のバージョン一覧
+
+一覧の生成元は `.devcontainer/Dockerfile`、`package.json`、`requirements.txt`、`bootstrap-requirements.txt` です。
+Dockerfile の最終ステージのベースイメージと明示的な RPM 指定を掲載し、npm、pipx、pip、curl の指定値には
+イメージテストと同じ取得処理を使います。RPM のバージョン指定がなければ `Resolved at build time` と表示します。
+
+`main` 向けリリース PR では、PR に含める定義が揃った時点でリポジトリルートから以下を実行し、
+生成された `README.md` の差分をリリース PR のブランチにコミットしてください。
+リリース元が `develop` の場合は、通常のレビュー経由で README 更新を `develop` に取り込めます。
+
+```bash
+python3 scripts/generate_readme.py
+python3 scripts/generate_readme.py --check
+```
+
+Python 3.10 以降の標準ライブラリで実行できます。別のディレクトリからはスクリプトの絶対パスまたは
+相対パスを指定すると、スクリプトが属するチェックアウトの README と定義を読み込みます。
+生成コマンドはマーカーの内側を更新し、`--check` はファイルを書き換えず、差分があれば表示して失敗します。
+
+`develop` 向け PR と `develop` への push では、Docker-free ジョブで `--validate` を使用して
+現在の定義とマーカーから一覧を生成できることを確認します。入力異常や生成失敗は品質ゲートの失敗になり、
+一覧の差分だけでは失敗しません。依存関係更新 PR で README の同期は不要です。
+CI から README を自動コミットしたり push したりする処理はありません。
+
+`main` 向け PR ではベース側の分類器の判定にかかわらず Docker-free ジョブを必須にします。
+GitHub Actions の `github.sha` が示す PR のマージコミットをチェックアウトし、`--check` の失敗を
+集約ゲートに反映します。`develop` 向け PR の README 変更でも、旧分類器による unit ジョブのスキップを防ぎます。
 
 ## PR Validation Gate
 

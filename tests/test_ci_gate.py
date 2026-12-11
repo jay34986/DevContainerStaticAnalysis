@@ -41,6 +41,30 @@ def run_gate(gate_job, cwd, jobs_json):
     )
 
 
+def test_release_readme_check_is_required_with_legacy_classifier(tmp_path):
+    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    changes = jobs["changes"]
+    override = next(step for step in changes["steps"] if step.get("id") == "readme")
+    assert changes["outputs"]["unit"] == "${{ steps.readme.outputs.unit || steps.plan.outputs.unit }}"
+
+    output = tmp_path / "plan"
+    env = {**os.environ, "BASE_REF": "main", "GITHUB_OUTPUT": str(output)}
+    result = subprocess.run(
+        ["bash", "-e", "-c", override["run"]], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert output.read_text() == "unit=true\n"
+
+    unit_workflow = WORKFLOW.with_name(Path(jobs["unit"]["uses"]).name)
+    steps = yaml.safe_load(unit_workflow.read_text(encoding="utf-8"))["jobs"]["test"]["steps"]
+    checkout, inventory, *_ = steps
+    assert checkout["with"]["ref"] == "${{ github.sha }}"
+    assert inventory["env"]["README_MODE"] == (
+        "${{ github.event_name == 'pull_request' && github.base_ref == 'main' && '--check' || '--validate' }}"
+    )
+    assert inventory["run"] == 'python3 scripts/generate_readme.py "${README_MODE}"'
+
+
 @pytest.mark.parametrize(
     ("required", "result", "extra", "expected", "message"),
     [

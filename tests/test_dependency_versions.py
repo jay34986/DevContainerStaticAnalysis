@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 import docker_image_test
-from dependency_versions import (
+from scripts.dependency_versions import (
     COMMANDS,
     DEVCONTAINER,
     PRESET,

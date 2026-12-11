@@ -25,7 +25,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: "false"
+      - name: Validate the generated README inventory
+        env:
+          README_MODE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && '--check' || '--validate' }}
+        run: python3 scripts/generate_readme.py "${README_MODE}"
       - name: Install Python test dependencies
         run: |
           python3 -m venv "${RUNNER_TEMP}/ci-venv"

@@ -5,13 +5,19 @@
 This is a Visual Studio Code (VS Code) DevContainer environment based on Amazon Linux 2023.  
 The DevContainer is configured with Linters and VS Code extensions.
 
+<!-- BEGIN GENERATED SOFTWARE VERSIONS -->
+
 ## DevContainer Base Image
 
-- public.ecr.aws/amazonlinux/amazonlinux:2023.9.20250929.0-minimal
-  - Using Amazon Linux 2023 minimal image
+- `public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal`
+  - Using Amazon Linux 2023 minimal image for the runtime stage
   - Using `dnf` as package manager
 
 ## Software Explicitly Installed in DevContainer
+
+The tables list versions requested by the build definitions. RPM releases and builds within
+those versions, unpinned packages, transitive dependencies, and libraries bundled by tools
+are resolved by the build or by upstream tools.
 
 ### Downloaded via curl command
 
@@ -28,8 +34,9 @@ The DevContainer is configured with Linters and VS Code extensions.
 | Software | Version | Notes |
 | --- | ---: | --- |
 | markdownlint-cli2 | 0.22.1 | Linter for Markdown |
-| npm | 11.15.0 | Node.js package manager |
+| npm | 11.16.0 | Local Node.js package manager in `/opt/node` |
 | SecretLint | 13.0.2 | Secret detection tool |
+| `@secretlint/secretlint-rule-preset-recommend` | 13.0.2 | Recommended rules for SecretLint |
 
 ### Installed via pipx command
 
@@ -58,15 +65,18 @@ The DevContainer is configured with Linters and VS Code extensions.
 | gzip | 1.12 | Compression tool |
 | jq | 1.7.1 | JSON processor |
 | nodejs24 | 24.15.0 | Node.js runtime |
-| nodejs24-npm | 11.12.1 | Node.js package manager (standard npm package manager) |
-| python3.14 | 3.14.4 | Python 3.14 |
-| python3.14-pip | 25.1.1 | pip for Python 3.14 |
+| nodejs24-npm | 11.12.1 | System Node.js package manager (`/usr/bin/npm`) |
+| python3.14 | 3.14.4 | Python runtime |
+| python3.14-pip | 25.1.1 | OS-provided pip for Python |
 | ripgrep | 14.1.1 | Fast text search tool |
+| spal-release | 2023 | SPAL repository configuration |
 | tar | 1.34 | Archive tool |
 | tree | 1.8.0 | File system tree viewer |
 | unzip | 6.0 | Decompression tool |
 | which | 2.21 | Display file path |
 | xz | 5.2.5 | Compression tool |
+
+<!-- END GENERATED SOFTWARE VERSIONS -->
 
 ## VS Code Extensions Used in DevContainer
 
