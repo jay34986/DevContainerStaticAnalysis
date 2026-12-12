@@ -3,10 +3,12 @@
 ## 現状と制約
 
 2026-12-12 にコネクタで個人所有 Public、既定 main、Auto-merge 無効を確認した。
-develop に CODEOWNERS はない。匿名 REST は両 branches、protection、rulesets、
-actions/permissions/workflow が HTTP 403。以前の develop の protected=false は過去の観測。
-現時点の実効保護、評価中・無効ルール、承認数、strict、発行元、bypass、直接 push、削除、
-force push、Actions 既定権限と承認許可は未確認。下記は所有者の別途承認後の案で、未適用。
+develop に CODEOWNERS はない。匿名 REST は制限で HTTP 403。別途 GitHub コネクタ経由で
+branches/main と branches/develop は両方 protected=false、protection.enabled=false、
+required_status_checks の enforcement_level は off、contexts と checks は空。rulesets 一覧も空だった。
+両 protection 詳細は integration の権限不足で HTTP 403。rules/branches と actions/permissions/workflow は
+コネクタ対象外。評価中・無効ルールを含む管理画面、承認数、strict、発行元、bypass、直接 push、削除、
+force push、Actions 既定権限と承認許可は所有者確認が必要。下記は別途承認後の案で、未適用。
 
 [ブランチ保護](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
 と [Ruleset](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)

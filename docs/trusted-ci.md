@@ -90,15 +90,17 @@ ENABLE_AUTO_APPROVE は既定 false のまま。Bot 承認案なら有効化・�
 
 develop は `826b767a06d39fce39e92d03f3be38e438db935c`。
 匿名 REST は制限で不完全。コネクタで [前回の一覧](merge-policy.md) と同じ15件の head と base を再確認した。
-全件古い base。前回の PR データ、固定 Git 差分、#203 のタグを使い最新 develop で再構成すると
-human_review 15、候補0。#189 と #190 は head 検索で run が返らず、レビュー一覧も空。
+全件古い base。今回の PR 詳細、固定 Git 差分、#203 のタグを使い最新 develop で再構成すると
+human_review 15、候補0。#189 と #190 は mergeable=true だが head 検索の run と commit status が各0件、レビュー一覧も空。
 有効な承認、Jev、最新 base の CI は確認できない。他13件の後続ゲートは未評価。
 
 コネクタで #210（48550004463）、#213（48789656969）、#214（48904572816）、#219（48915222295）
 各10成功と SARIF 公開 skip を確認。#219 の head には同じ workflow の 48915624496 もある。
 Git で be193384 の親 f78ad9fa、39fdc97d と tree 9e00abc4（head と同じ）を確認した。
 changes ログにも同じ SHA がある。artifact 16590930883 の digest は取得できた。
-これらは過去の観測。App、suite、全 attempt、生成 job の認証付き実証は残る。
+コネクタの run 詳細で 48915222295 は pull_request、attempt 1、suite 132237432588、
+head_sha は 39fdc97d。関連 PR 配列は空だった。attempt 指定で11 jobs の check_run_url を確認した。
+これらは過去の観測。Check API はコネクタ対象外で、App、suite 本体、生成 job の認証付き実証は残る。
 
 Issue #207 向けに隔離コピーで15変異を個別に注入し全件検出した。
 test_check は App、test_spoof は workflow と event、test_ambiguous は base、test_links は親順、
