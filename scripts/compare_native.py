@@ -1,0 +1,60 @@
+"""Compare two diagnostic archives from the same run and DB."""
+
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+
+def read(folder, arch):
+    evidence = folder / "evidence"
+    meta = json.loads((evidence / "metadata.json").read_text())
+    if (meta["arch"], meta["checkout_sha"], meta["run_id"], meta["attempt"]) != (
+            arch, os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]):
+        raise ValueError("wrong subject")
+    for name in ("sbom.json", "grype.json", "grype.sarif", "evidence/native.json", "evidence/db.json",
+                 "evidence/db.sha256", "evidence/syft.txt", "evidence/grype.txt", "evidence/table.txt",
+                 "evidence/syft.yaml", "evidence/grype.yaml", "evidence/warm.log"):
+        data = (folder / name).read_bytes()
+        if not data or hashlib.sha256(data).hexdigest() != meta["hashes"][name]:
+            raise ValueError(name)
+    native = json.loads((evidence / "native.json").read_text())
+    if native["platform"] != "linux/" + arch:
+        raise ValueError("wrong platform")
+    db = (evidence / "db.sha256").read_text().split()[0]
+    conditions = [db, native["index"], meta["tree"], *(meta["hashes"]["evidence/" + f] for f in ("syft.yaml", "grype.yaml"))]
+    components = json.loads((folder / "sbom.json").read_text())["components"]
+    matches = json.loads((folder / "grype.json").read_text())["matches"]
+    findings = {}
+    counts = Counter()
+    for match in matches:
+        v, a = match["vulnerability"], match["artifact"]
+        key = "|".join((v["id"], a["type"], a["name"], a["version"]))
+        fix = v.get("fix", {})
+        counts[v["severity"]] += 1
+        counts[fix.get("state", "unknown")] += 1
+        findings.setdefault(key, []).append(dict(severity=v["severity"], fix=fix, locations=a["locations"],
+                                                 aliases=[i["id"] for i in match.get("relatedVulnerabilities", [])]))
+    summary = dict(raw=len(matches), unique=len({m["vulnerability"]["id"] for m in matches}),
+                   pairs=len(findings), counts=counts, size=native["size"], warm=native["warm_seconds"])
+    packages = {"|".join((c.get("type", ""), c.get("group", ""), c["name"], c.get("version", ""))) for c in components}
+    return conditions, summary, findings, packages, {rpm.rsplit(" ", 1)[0] for rpm in native["rpms"]}
+
+
+def compare(root):
+    left, right = [read(root / ("devcontainer-security-" + a), a) for a in ("amd64", "arm64")]
+    if left[0] != right[0]:
+        raise ValueError("different DB, base, source or configuration")
+    result = dict(conditions=left[0], amd64=left[1], arm64=right[1])
+    for i, key in enumerate(("findings", "components", "rpms"), 2):
+        a, b = set(left[i]), set(right[i])
+        result[key] = dict(common=sorted(a & b), amd64=sorted(a - b), arm64=sorted(b - a))
+    result["details"] = [left[2], right[2]]
+    print(json.dumps({k: v for k, v in result.items() if k in ("amd64", "arm64")}), file=sys.stderr)
+    return result
+
+
+if __name__ == "__main__":
+    print(json.dumps(compare(Path(sys.argv[1])), indent=2))

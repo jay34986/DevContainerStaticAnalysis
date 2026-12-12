@@ -3,7 +3,19 @@ name: Build and Scan Docker Image with SBOM
 
 on:  # yamllint disable-line rule:truthy
   workflow_call:
+    inputs:
+      architecture:
+        type: string
+        default: amd64
+      benchmark:
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      architecture:
+        type: choice
+        options: [amd64, arm64]
+        default: amd64
 
 permissions: {}
 
@@ -17,8 +29,12 @@ env:
 jobs:
   build-and-scan:
     name: Build, scan and test the DevContainer
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    runs-on: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    env:
+      ARCH: ${{ inputs.architecture }}
+      BENCHMARK: ${{ inputs.benchmark }}
+      GRYPE_DB_AUTO_UPDATE: "false"
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -30,18 +46,34 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Set up Docker Buildx
+        id: builder
         uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5  # v4.1.0
+
+      - name: Verify native builder
+        env:
+          BUILDER: ${{ steps.builder.outputs.name }}
+        run: python3 scripts/native_image.py builder
 
       - name: Build Docker image
         id: build
         uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf  # v7.2.0
         with:
+          builder: ${{ steps.builder.outputs.name }}
+          platforms: linux/${{ env.ARCH }}
+          no-cache: ${{ inputs.benchmark || false }}
           context: .
           file: .devcontainer/Dockerfile
           tags: dev-container:test
           load: true
-          cache-from: type=gha
-          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && 'type=gha,mode=max' || '' }}
+          cache-from: ${{ !inputs.benchmark && format('type=gha,scope=devcontainer-{0}', env.ARCH) || '' }}
+          cache-to: >-
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && !inputs.benchmark
+            && format('type=gha,mode=max,scope=devcontainer-{0}', env.ARCH) || '' }}
+
+      - name: Verify native image and measure local cache
+        env:
+          BUILD_METADATA: ${{ steps.build.outputs.metadata }}
+        run: python3 scripts/native_image.py image
 
       - name: Install Syft and Grype
         working-directory: ${{ runner.temp }}
@@ -51,6 +83,20 @@ jobs:
           curl -sSfL https://raw.githubusercontent.com/anchore/grype/v0.112.0/install.sh \
             | sh -s -- -b /usr/local/bin v0.112.0
 
+      - name: Acquire Grype database
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir evidence
+          syft version > evidence/syft.txt
+          grype version > evidence/grype.txt
+          syft config > evidence/syft.yaml
+          grype config > evidence/grype.yaml
+          GRYPE_DB_AUTO_UPDATE=true grype db update
+          date -u +%FT%TZ > evidence/acquired.txt
+          grype db status -o json > evidence/db.json
+          find "$HOME/.cache/grype/db" -name vulnerability.db -exec sha256sum {} \; > evidence/db.sha256
+          test -s evidence/db.sha256
+
       - name: Generate SBOM (CycloneDX format)
         working-directory: ${{ runner.temp }}
         run: syft dev-container:test -o cyclonedx-json --scope squashed > sbom.json
@@ -58,18 +104,22 @@ jobs:
       - name: Scan SBOM with Grype
         working-directory: ${{ runner.temp }}
         run: |
-          grype sbom:sbom.json -o table -o json=grype.json -o sarif=grype.sarif
+          grype sbom:sbom.json -o table -o json=grype.json -o sarif=grype.sarif | tee evidence/table.txt
 
       - name: Verify security reports exist
         working-directory: ${{ runner.temp }}
-        run: test -s sbom.json && test -s grype.json && test -s grype.sarif
+        run: |
+          test -s sbom.json && test -s grype.json && test -s grype.sarif
+          sha256sum -c evidence/db.sha256
+          python3 "$GITHUB_WORKSPACE/scripts/native_image.py" report
 
       - name: Store SBOM and scan reports
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: devcontainer-security
+          name: ${{ (inputs.benchmark || env.ARCH == 'arm64') && format('devcontainer-security-{0}', env.ARCH) || 'devcontainer-security' }}
           overwrite: true
           path: |
+            ${{ runner.temp }}/evidence/
             ${{ runner.temp }}/sbom.json
             ${{ runner.temp }}/grype.json
             ${{ runner.temp }}/grype.sarif
