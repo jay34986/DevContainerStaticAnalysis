@@ -91,9 +91,9 @@ def merge_target(gh, target, paths):
     return commit["tree"]["sha"]
 
 
-def run_inventory(gh, target):
+def run_inventory(gh, target, *, workflow_id=WORKFLOW_ID, event="pull_request"):
     """Read the whole filtered set, without a success filter or an ordering assumption."""
-    path = f'actions/workflows/{WORKFLOW_ID}/runs?event=pull_request&head_sha={target["head_sha"]}'
+    path = f'actions/workflows/{workflow_id}/runs?event={event}&head_sha={target["head_sha"]}'
     runs = []
     total = None
     while total is None or len(runs) < total:
@@ -119,6 +119,12 @@ def latest(runs, target):
         require(positive(item["workflow_id"]) == WORKFLOW_ID and item["path"] == PATH
                 and item["event"] == "pull_request" and item["head_sha"] == target["head_sha"]
                 and positive(item["repository"]["id"]) == REPO_ID, "workflow")
+    run = newest_completed(runs)
+    require(len(run["pull_requests"]) == 1, "ambiguous_pr")
+    return check_subject(run, target)
+
+
+def newest_completed(runs):
     run = max(runs, key=lambda item: positive(item["run_number"]))
     created = timestamp(run["created_at"])
     require(created <= timestamp(run["run_started_at"]), "run_time")
@@ -127,13 +133,16 @@ def latest(runs, target):
             continue
         require(timestamp(older["created_at"]) < created and older["status"] == "completed"
                 and timestamp(older["updated_at"]) < created, "overlapping_runs")
-    require(len(run["pull_requests"]) == 1, "ambiguous_pr")
+    require(run["status"] == "completed" and run["conclusion"] == "success", "run_result")
+    return run
+
+
+def check_subject(run, target):
     pr = run["pull_requests"][0]
     require(positive(pr["number"]) == target["number"] and pr["base"]["ref"] == "develop", "pr")
     for side, key in (("base", "repository"), ("head", "head_repository")):
         require(positive(run[key]["id"]) == positive(pr[side]["repo"]["id"]) == REPO_ID
                 and run[key]["full_name"] == t.REPOSITORY and pr[side]["sha"] == target[side + "_sha"], "subject")
-    require(run["status"] == "completed" and run["conclusion"] == "success", "run_result")
     return run
 
 
