@@ -248,3 +248,29 @@ SARIF は rule ID、level、先頭の論理パスの多重集合を照合する�
 - #217/#218 で producer、job、attempt、対象 SHA を外部認証するまで調査用として扱う。
   #207 では同一キーの重複、別パス、関連 ID、FROM 見落とし、別 CPU、別 repository、
   tree 不一致、ハッシュが合う不正な SARIF、別イメージ・DB を負の対照に加える。
+
+## レビュー対応後の実装最終版（2026-12-12 UTC）
+
+[途中 run 48977668179](https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48977668179)
+では両ジョブが成功したが、Syft source.id と bom-ref を同一と仮定した比較が失敗した。
+上記の version 照合へ修正後、[run 48978341014](https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48978341014)
+で全ジョブが成功。対象 9aecc4dc67485fa38d09a9ff3cc62e1870d1d65b、
+tree c5ca3422effbc81585b5d5b6e9d03982f49a48c1。
+
+|対象|job ID|artifact ID|結果|
+|---|---:|---:|---|
+|amd64|150644942264|16619170440|33 件合格、SBOM とスキャン成功|
+|arm64|150644942439|16618476376|33 件合格、SBOM とスキャン成功|
+|比較|150646434268|16618551788|共通 468 組、片側のみ 0、changed と differences は空|
+
+各側で raw 490、268 ID、パス出現 503、キーとパス 493 組、実パス 37 種。
+builder と最終ステージは前掲の index と一致。各 CPU の子は index から対応付けた。
+DB 配布識別は一致し、展開後は amd64 が c5d8bd43…、arm64 が ce8f2a5a…。
+スキャン前後は各側で一致。Docker-free 852 件とサブテスト 97 件に合格。
+隔離コピーでマッチ数、パス、関連 ID、digest、最初の FROM のみ、別 CPU、
+repository ID、tree、SARIF 構造、別イメージ、Grype 内 DB、成果物 CPU、SARIF ハッシュ、
+配布 DB の 14 変異をそれぞれ単独で検出した。
+
+この記録の追記だけで Git SHA が変わるため、追記後の提出 head も再実行する。
+その SHA、merge tree、run、job、artifact ID は [PR #223](https://github.com/jay34986/DevContainerStaticAnalysis/pull/223)
+の先頭に記録し、ここに示した実装最終版の ID と区別する。
