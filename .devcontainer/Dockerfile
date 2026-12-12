@@ -98,8 +98,8 @@ RUN dnf update -y && \
     glibc-locale-source-2.34 \
     gzip-1.12 \
     jq-1.7.1 \
-    nodejs24-24.22.1 \
-    nodejs24-npm-11.19.1 \
+    nodejs24-24.24.0 \
+    nodejs24-npm-11.21.3 \
     python3.14-3.14.4 \
     python3.14-pip-25.1.1 \
     spal-release-2023 \
