@@ -36,6 +36,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: "false"
+      - name: Verify checkout ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Classify changed paths
         id: plan
         env:

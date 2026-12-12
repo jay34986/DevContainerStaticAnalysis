@@ -33,6 +33,7 @@ PAGE_SIZE = 100
 MAX_PAGES = 30
 REQUEST_TIMEOUT_SECONDS = 30
 
+JEV_MODEL = "jev-latest"
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
 CHOICES = {"AUTO_APPROVE", "HUMAN_REVIEW", "UNCERTAIN"}
 
@@ -48,6 +49,10 @@ class ReviewDecision(TypedDict):
 
 class ReviewError(Exception):
     """Only fixed, non-secret diagnostic messages may be exposed."""
+
+
+class AcquisitionError(ReviewError):
+    """A bounded request failed before a usable response was available."""
 
 
 def json_object(value: JSONValue) -> JSONObject:
@@ -118,19 +123,19 @@ def request_json(url: str, token: str, payload: JSONValue = None) -> JSONValue:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
         if len(raw) > MAX_RESPONSE_BYTES:
             message = "API response too large"
-            raise ReviewError(message)
+            raise AcquisitionError(message)
         return json.loads(raw)
     except urllib.error.HTTPError as exc:
         code = exc.code
         exc.close()
         message = f"API HTTP error {code}"
-        raise ReviewError(message) from None
+        raise AcquisitionError(message) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         message = "API network error or timeout"
-        raise ReviewError(message) from None
+        raise AcquisitionError(message) from None
     except (ValueError, UnicodeError):
         message = "API response is not valid JSON"
-        raise ReviewError(message) from None
+        raise AcquisitionError(message) from None
 
 
 class ReadOnlyGitHub:
@@ -220,7 +225,7 @@ def classify(state: JSONObject, key: str) -> ReviewDecision:
         JEV_URL,
         key,
         {
-            "model": "jev-latest",
+            "model": JEV_MODEL,
             "state": state,
             "questions": {
                 "review": {
@@ -570,20 +575,14 @@ def refresh_pr_state(
         report["reasons"].append(changed_reason)
 
 
-def finish_review(
-    gh: GitHub,
-    pr: JSONObject,
-    report: JSONObject,
-    options: ReviewOptions,
-) -> None:
-    """Apply model gates and refresh deterministic checks before approval."""
-    reasons = report["reasons"]
+def model_gates(report: JSONObject, options: ReviewOptions) -> tuple[float, dict[str, bool]]:
+    """Apply exactly the same thresholds to a validated choice and to its receipt."""
+    options.validate()
     probabilities = report["probabilities"]
     # Decimal subtraction preserves inclusive boundaries such as 0.60 - 0.40.
     margin = Decimal(str(probabilities["AUTO_APPROVE"])) - Decimal(
         str(probabilities["HUMAN_REVIEW"]),
     )
-    report["auto_margin"] = float(margin)
     gates = {
         "decision": report["decision"] == "AUTO_APPROVE",
         "confidence": report["confidence"] >= options.threshold,
@@ -592,6 +591,18 @@ def finish_review(
         ),
         "margin": margin > 0 and margin >= Decimal(str(options.min_auto_margin)),
     }
+    return float(margin), gates
+
+
+def finish_review(
+    gh: GitHub,
+    pr: JSONObject,
+    report: JSONObject,
+    options: ReviewOptions,
+) -> None:
+    """Apply model gates and refresh deterministic checks before approval."""
+    reasons = report["reasons"]
+    report["auto_margin"], gates = model_gates(report, options)
     report["jev_gates"] = {
         name: "PASS" if passed else "FAIL" for name, passed in gates.items()
     }

@@ -66,7 +66,7 @@ checks は条件別の真偽、policy_match は取得経路・鮮度を除いた
 | human_review | 対象外の差分、古い base、競合、mergeable 不明、適用・関係等を人間が確認 |
 | revalidate | 証拠不完全、または適合しても再生のみ・期限切れ。再取得が必要 |
 
-gates.candidate_policy.status は pass、fail、unknown。後続は常に not_implemented。
+gates.candidate_policy.status は pass、fail、unknown。単独 CLI では後続は not_implemented。[証拠診断](trusted-ci.md) は CI と承認を別途調査する。
 missing、invalid、expired 等も成功にしない。ルートと PR の merge_authorized は定数 false。
 mergeable、終了 0、候補、[Jev](jev-review.md) の高スコアはいずれも最終許可を与えない。
 Jev の互換性評価、承認ガードレール、既定無効、GitHub の承認状態を独立に維持する。
