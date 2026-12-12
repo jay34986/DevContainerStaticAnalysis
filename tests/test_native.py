@@ -24,6 +24,9 @@ def test_native_workflow():
     assert job["permissions"] == {"contents": "read"}
     assert "secrets" not in str(scan).lower()
     steps = {s["name"]: s for s in job["steps"]}
+    assert "syft-json=syft.json" in steps["Generate SBOM (CycloneDX format)"]["run"]
+    assert "sha256sum -c evidence/db.sha256 evidence/input.sha256" in steps["Verify security reports exist"]["run"]
+    assert "native_image.py image" in steps["Verify native image and measure local cache"]["run"]
     build = steps["Build Docker image"]["with"]
     assert build["platforms"] == "linux/${{ env.ARCH }}"
     for key in ("cache-from", "cache-to"):
@@ -40,6 +43,8 @@ def test_native_workflow():
     assert "workflow_dispatch" in comparison[True]
     for j in comparison["jobs"].values():
         assert j["permissions"] == {"contents": "read"}
+    assert any("python3 -m scripts.compare_native" in step.get("run", "")
+               for step in comparison["jobs"]["compare"]["steps"])
     matrix = comparison["jobs"]["native"]
     assert matrix["strategy"] == {"fail-fast": False, "matrix": {"architecture": ["amd64", "arm64"]}}
     assert matrix["with"] == {"architecture": "${{ matrix.architecture }}", "benchmark": True}
@@ -94,50 +99,195 @@ def test_image(tmp_path, monkeypatch, bad):
         native.image("arm64", tmp_path)
 
 
-@pytest.mark.parametrize("bad", [None, "arch", "sha", "missing", "digest", "db", "invalid_db", "scanner", "attempt"])
+def digest(char):
+    return "sha256:" + char * 64
+
+
+def bases(stages, arch):
+    observed = {base: dict(index=digest("1"), manifests=dict(amd64=digest("2"), arm64=digest("3")))
+                for base in stages.values()}
+    materials = [dict(uri="pkg:docker/" + base.replace(":", "@") + "?platform=linux%2F" + arch,
+                      digest=dict(sha256="1" * 64)) for base in observed]
+    return observed, materials
+
+
+def test_stages():
+    stages = native.external_stages("FROM foo:1 AS build\nfrom build AS test\nFROM foo:1\nFROM bar:2")
+    assert stages == {"0:build": "foo:1", "2:": "foo:1", "3:": "bar:2"}
+    observed, materials = bases(stages, "arm64")
+    observed["bar:2"]["index"] = digest("4")
+    materials[1]["digest"]["sha256"] = "4" * 64
+    result = native.resolved_bases("arm64", stages, observed, materials)
+    assert result["0:build"] == result["2:"]
+    assert result["3:"]["digest"] == digest("4")
+    with pytest.raises(ValueError):
+        native.resolved_bases("arm64", stages, observed, materials[:1])
+
+
+@pytest.mark.parametrize("bad", ["wrong", "other_cpu", "missing", "platform", "duplicate", None])
+def test_material(bad):
+    stages = {"0:build": "foo:1", "1:": "foo:1"}
+    observed, materials = bases(stages, "arm64")
+    materials[0]["digest"]["sha256"] = {"wrong": "9", "other_cpu": "2"}.get(bad, "3") * 64
+    if bad == "missing":
+        materials.clear()
+    if bad == "platform":
+        materials[0]["uri"] = materials[0]["uri"].replace("arm64", "amd64")
+    if bad == "duplicate":
+        materials *= 2
+    if bad:
+        with pytest.raises(ValueError):
+            native.resolved_bases("arm64", stages, observed, materials)
+    else:
+        assert native.resolved_bases("arm64", stages, observed, materials)["1:"]["kind"] == "manifest"
+
+
+@pytest.mark.parametrize("case", ["count", "path", "added", "removed", "aliases", "origins", "severity", "fix", "abi", "same"])
+def test_differences(case):
+    row = dict(locations=[dict(path="/a")], severity="High", fix=dict(state="fixed", versions=["2"]), aliases=[], origins=[])
+    left, right = [row], [dict(row)]
+    if case == "count":
+        left = [dict(row, locations=[])]
+        right = left * 2
+    elif case in ("aliases", "origins"):
+        right[0][case] = ["extra"]
+    elif case == "severity":
+        right[0]["severity"] = "Low"
+    elif case == "fix":
+        right[0]["fix"] = dict(state="fixed", versions=["3"])
+    elif case == "abi":
+        left[0]["locations"] = [dict(path="/foo.x86_64.so")]
+        right[0]["locations"] = [dict(path="/foo.aarch64.so")]
+    elif case == "path":
+        right[0]["locations"] = [dict(path="/b")]
+    elif case in ("added", "removed"):
+        right[0]["locations"] = row["locations"] + [dict(path="/b")]
+        if case == "removed":
+            left, right = right, left
+    diff = compare_native.differences(left, right)
+    assert (compare_native.attributes(left) != compare_native.attributes(right)) == (case in ("severity", "fix"))
+    if case == "count":
+        assert diff == {"matches": [1, 2]}
+    elif case in ("aliases", "origins"):
+        assert diff == {case: {"added": ["extra"], "removed": []}}
+    elif case in ("path", "abi", "added", "removed"):
+        assert diff["locations"]["kind"] == ("changed" if case in ("path", "abi") else case)
+        assert bool(diff["locations"]["abi_candidates"]) == (case == "abi")
+    else:
+        assert diff == {}
+
+
+@pytest.mark.parametrize("bad", [
+    None, "zero", "arch", "sha", "missing", "digest", "db", "invalid_db", "scanner", "attempt",
+    "repository_id", "repository", "tree", "run_id", "head_sha", "base_sha", "merge_sha", "pr", "git",
+    "sarif", "results", "rule", "bom", "image", "source", "target", "scan_db", "version", "config",
+    "matches", "malformed", "input", "platform", "index", "artifact_version", "cdx_version", "settings",
+])
 def test_compare(tmp_path, monkeypatch, bad):
-    for key, value in (("SHA", "sha"), ("RUN_ID", "123"), ("RUN_ATTEMPT", "1")):
+    from scripts import native_reports
+
+    event = tmp_path / "event.json"
+    native.save(event, {})
+    for key, value in dict(SHA="sha", RUN_ID="123", RUN_ATTEMPT="1", REPOSITORY="sample/repo",
+                           REPOSITORY_ID="99", EVENT_PATH=str(event)).items():
         monkeypatch.setenv("GITHUB_" + key, value)
+    monkeypatch.setattr(native_reports, "run", lambda *args: "tree" if args[-1] != "HEAD" else "other" if bad == "git" else "sha")
     for arch in native.ARCHES:
         folder = tmp_path / ("devcontainer-security-" + arch)
         evidence = folder / "evidence"
         evidence.mkdir(parents=True)
-        native.save(folder / "sbom.json", {"components": [{"name": "foo"}]})
-        native.save(folder / "grype.json", {"matches": []})
-        native.save(folder / "grype.sarif", {})
+        # Reduced from run 48973433389, retaining a real RPM match and corresponding SARIF result.
+        fixture = json.loads(Path(__file__).with_name("native_fixture.json").read_text())
+        bom, scan, sarif = fixture["bom"], fixture["scan"], fixture["sarif"]
+        descriptor = scan["descriptor"]
+        status = descriptor["db"]["status"].copy()
+        report = sarif["runs"][0]
+        bom["metadata"]["component"]["version"] = digest("a")
+        scan["source"]["target"]["manifestDigest"] = digest("a")
+        source = dict(type="image", name="dev-container", version=digest("a"), id="f" * 64,
+                      metadata=dict(imageID=digest("a"), os="linux", architecture=arch))
+        stages = native.external_stages(Path(".devcontainer/Dockerfile").read_text())
+        observed, materials = bases(stages, arch)
+        if bad == "zero":
+            scan["matches"] = []
+            report["results"] = []
+            report["tool"]["driver"]["rules"] = []
+        if arch == "arm64":
+            if bad == "sarif":
+                sarif = {}
+            if bad == "results":
+                del report["results"]
+            if bad == "rule":
+                report["results"][0]["ruleId"] = "wrong"
+            if bad == "bom":
+                bom["bomFormat"] = "unknown"
+            if bad == "image":
+                source["metadata"]["imageID"] = digest("b")
+            if bad == "source":
+                bom["metadata"]["component"]["version"] = digest("b")
+            if bad == "target":
+                scan["source"]["target"]["imageID"] = "other"
+            if bad == "db":
+                status["from"] = descriptor["db"]["status"]["from"] = status["from"][:-64] + "b" * 64
+            if bad == "invalid_db":
+                status["valid"] = descriptor["db"]["status"]["valid"] = False
+            if bad == "scan_db":
+                descriptor["db"]["status"]["built"] = "other"
+            if bad == "version":
+                descriptor["version"] = "other"
+            if bad == "artifact_version":
+                scan["matches"][0]["artifact"]["version"] = "other"
+            if bad == "cdx_version":
+                bom["specVersion"] = "unknown"
+            if bad == "settings":
+                descriptor["configuration"]["search"]["indexed-archives"] = False
+            if bad == "config":
+                descriptor["configuration"]["db"]["auto-update"] = True
+            if bad == "matches":
+                del scan["matches"]
+            if bad == "index":
+                observed[next(iter(observed))]["index"] = digest("5")
+                materials[0]["digest"]["sha256"] = "5" * 64
+        native.save(folder / "sbom.json", bom)
+        native.save(folder / "grype.json", scan)
+        native.save(folder / "grype.sarif", sarif)
+        if bad == "malformed" and arch == "arm64":
+            (folder / "grype.json").write_text("{")
+        native.save(evidence / "source.json", source)
         native.save(evidence / "inventory.json", {})
-        (evidence / "acquired.txt").write_text("now")
-        native.save(evidence / "native.json", dict(platform="linux/" + arch, index="base", size=1, warm_seconds=2, rpms=[]))
-        for name in ("db.json", "table.txt", "syft.yaml", "grype.yaml", "warm.log", "syft.txt", "grype.txt"):
+        native.save(evidence / "db.json", status)
+        native.save(evidence / "native.json", dict(arch=arch, image=digest("a"), stages=stages, observed=observed,
+                    materials=materials, resolved=native.resolved_bases(arch, stages, observed, materials),
+                    platform="linux/" + ("other" if bad == "platform" else arch), size=1, warm_seconds=2, rpms=[]))
+        for name in ("table.txt", "syft.yaml", "grype.yaml", "warm.log", "acquired.txt"):
             (evidence / name).write_text("data")
         (evidence / "syft.txt").write_text("Version: 1.44.0")
         (evidence / "grype.txt").write_text("Version: 0.112.0")
-        # Same verified archive can yield different local SQLite indexes.
         (evidence / "db.sha256").write_text(("a" if arch == "amd64" else "b") * 64)
-        checksum = ("c" if bad == "db" and arch == "arm64" else "d") * 64
-        native.save(evidence / "db.json", {
-            "from": "https://grype.anchore.io/databases/v6/db.tar.zst?checksum=sha256%3A" + checksum,
-            "valid": bad != "invalid_db", "built": "2026-12-12T06:22:59Z", "schemaVersion": "v6.1.10",
-        })
+        checksum = hashlib.sha256((folder / "sbom.json").read_bytes()).hexdigest()
+        (evidence / "input.sha256").write_text(("other" if bad == "input" else checksum) + "  sbom.json")
         hashes = {str(f.relative_to(folder)): hashlib.sha256(f.read_bytes()).hexdigest()
                   for f in folder.rglob("*") if f.is_file()}
-        meta = dict(arch=arch, checkout_sha="sha", run_id="123", attempt="1", tree="tree", hashes=hashes)
+        meta = dict(arch=arch, repository="sample/repo", repository_id="99", checkout_sha="sha", head_sha="sha",
+                    base_sha=None, pr=None, merge_sha=None, run_id="123", attempt="1", tree="tree", hashes=hashes)
+        if bad == "tree":
+            meta["tree"] = "other"
         if arch == "arm64":
-            if bad == "arch":
-                meta["arch"] = "amd64"
+            if bad in meta:
+                meta[bad] = "other"
             if bad == "sha":
                 meta["checkout_sha"] = "other"
-            if bad == "attempt":
-                meta["attempt"] = "2"
             if bad == "missing":
                 (folder / "grype.json").unlink()
             if bad == "digest":
-                (folder / "grype.sarif").write_text("other")
+                (folder / "grype.sarif").write_text(json.dumps(sarif))
             if bad == "scanner":
                 del hashes["evidence/syft.txt"]
         native.save(evidence / "metadata.json", meta)
-    if bad:
+    if bad and bad != "zero":
         with pytest.raises((ValueError, FileNotFoundError, KeyError)):
             compare_native.compare(tmp_path)
     else:
-        assert compare_native.compare(tmp_path)["components"]["common"] == ["||foo|"]
+        result = compare_native.compare(tmp_path)
+        assert result["amd64"]["raw"] == result["arm64"]["raw"] == int(bad != "zero")
+        assert result["differences"] == {} and result["changed"] == []

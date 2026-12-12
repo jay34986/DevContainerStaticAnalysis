@@ -180,3 +180,71 @@ ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df が一致。
 |cold|102（87〜130）|113（96〜117）|
 |warm|1.76（1.33〜2.14）|1.88（1.16〜1.92）|
 |job|254（235〜297）|273（238〜290）|
+
+## レビュー対象版の最終実測と追加調査
+
+初回・途中の計測と区別して、レビュー対象 78d02c482f3c1e25f2cf9740fc29b27c8a70cafb の
+[比較 48973433389](https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48973433389)
+を記載する。tree 6ea4b569f36527778ce67ce0cff2b350c76cab0b、
+[PR Validation 48974070816](https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48974070816)
+の merge e115a6938f55c90ecb6a23f8b9a78e68c4650d2c も同一 tree。
+
+|項目|amd64|arm64|
+|---|---:|---:|
+|job|150629278132|150629278423|
+|security artifact|16616800858|16616935017|
+|実コンテナ合格|33|33|
+|cold / warm 秒|134 / 2.36|91 / 1.13|
+|DB 取得・検算秒|107|74|
+
+比較 job 150630880692、artifact 16616388153。追加比較は保存済みの両 Grype JSON を再集計。
+各側 490 matches、268 ID、468 組、パス出現 503 回、キーとパスの組は 493、実パス 37 種。
+共通キーでマッチ数、パス多重集合、取得できた由来、関連 ID の差はなかった。
+当時の成果物には追加した Syft ソース情報がないため、新方式でのイメージ照合は遡及していない。
+
+### 追加比較の読み方
+
+- findings は ID・種別・名前・版の集合。changed は共通キー内の重大度、修正状態、修正版の集合差。
+  differences は同じキー内の raw 件数、インストールパスの多重集合、関連 ID・由来の集合を比較する。
+  例えば同じパスで 2 回検出されれば集合では 1 件、多重集合では 2 件。
+- amd64 から arm64 へ追加・削除された出現を数え、両方向に差があれば changed とする。
+  移動の因果関係は推定しない。abi_candidates は CPU 名を含む差分候補で、元のパスを統合しない。
+  layerID は再ビルドでも変わるため details に保存し、パスの同一性には使わない。
+- RPM の upstream、Go/Rust の組み込み先、npm の親ディレクトリ、Python の環境を取得可能な範囲で記録。
+  関連 ID は重複を除いて比較する。CVE/GHSA の同一視、悪化判定、例外承認はしない。
+
+### ベースとスキャン対象の検証範囲
+
+タグ付きの外部 FROM をステージ番号と別名で識別する。内部参照と scratch は除外し、
+可変参照・未対応構文・曖昧な manifest は拒否する。native.json の observed は事前の index と
+Linux 子 manifest、materials は BuildKit の出力、resolved は両者の対応。
+provenance は同じ入力をまとめるため、同じ FROM の各ステージに独立した取得証明はない。
+今回の BuildKit は platform 付き URI と index digest を返す。selected_manifest は index から引いた子であり、
+直接観測した子 digest と区別する。欠損、別 CPU、矛盾、未解決ステージ、比較間の index 差は失敗。
+
+比較側の Git HEAD、tree、イベント情報、repository 名・ID、run/attempt と両成果物を照合する。
+同一 Syft 実行から CycloneDX と Syft JSON を生成し、後者の source 抜粋で imageID を Docker と照合。
+Syft JSON の source.id と CycloneDX の bom-ref は別の識別子。
+--source-version にロード済み config ID を指定し、両形式の version に記録する。
+Grype が CycloneDX から復元する imageID は bom-ref、manifestDigest はこの version であり、
+レジストリの manifest digest と区別する。入力 SBOM は前後で SHA256 を検算する。
+Grype に入力ファイルの SHA256 はないため、ソースとマッチの参照先を照合する。
+SARIF は rule ID、level、先頭の論理パスの多重集合を照合する。JSON と SARIF を結ぶ署名はない。
+固定版の出力に必要な構造の検査であり、全仕様の schema 検証や真正性認証は対象外。
+設定ファイルのハッシュに加え Grype descriptor の実効設定を比較する。config コマンドが示す既定値と
+実行時の環境変数・CLI 引数は異なる。DB 自動更新停止などは実効設定で検証する。
+
+### 後続のレビュー条件
+
+- #212 の修正 PR は両 CPU の全テスト、SBOM、スキャン成功をレビュー条件とする。
+  最新 head/base と merge tree を確認し、差分があれば対応する統合結果で再実行する。
+  arm64 未実行は未評価。恒久必須化は #204/#216/#217/#218 と整合させて別途判断する。
+  永続 cache の warm 性能と eviction は未測定。
+- #217 は取得元と digest を信頼できる経路で検証した DB アーカイブを一度取得し、各環境で
+  再検算・import する案を検証する。現状は Grype の取得時検証と status に依存し、
+  配布アーカイブ自体のバイト列を独立検算していない。展開後の差を索引だけとは断定できない。
+  共有で外部取得の重複を減らせるが、配布・保存・再検算と各 CPU での展開が必要で、
+  直列の準備ジョブによる待ち時間も再計測する。ベースの子 digest の独立検証も残る。
+- #217/#218 で producer、job、attempt、対象 SHA を外部認証するまで調査用として扱う。
+  #207 では同一キーの重複、別パス、関連 ID、FROM 見落とし、別 CPU、別 repository、
+  tree 不一致、ハッシュが合う不正な SARIF、別イメージ・DB を負の対照に加える。

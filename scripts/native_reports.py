@@ -39,9 +39,10 @@ def verify_sbom(bom, source, native):
     require(source["type"] == "image" and image["imageID"] == native["image"]
             and re.fullmatch(r"sha256:[a-f0-9]{64}", native["image"])
             and image["os"] + "/" + image["architecture"] == native["platform"], "Syft image")
-    require(target["type"] == "container" and target["bom-ref"] == source["id"] and source["id"]
+    require(target["type"] == "container" and re.fullmatch("[a-f0-9]{16}", target["bom-ref"])
+            and re.fullmatch("[a-f0-9]{64}", source["id"])
             and target["name"] == source["name"] and target["version"] == source["version"]
-            and source["name"] + ":" + source["version"] == TAG, "CycloneDX source")
+            and source["name"] == TAG.split(":")[0] and source["version"] == native["image"], "CycloneDX source")
     components = {}
     for item in bom["components"]:
         ref = item["bom-ref"]
@@ -50,7 +51,7 @@ def verify_sbom(bom, source, native):
     return components
 
 
-def verify_scan(scan, status, source, components):
+def verify_scan(scan, status, component_source, components):
     descriptor = scan["descriptor"]
     require(descriptor["name"] == "grype" and descriptor["version"] == "0.112.0", "Grype")
     require(descriptor["db"]["status"] == status, "Grype DB")
@@ -59,16 +60,17 @@ def verify_scan(scan, status, source, components):
             and config["search"]["scope"] == "squashed" and config["exclude"] == []
             and config["only-fixed"] is False and config["only-notfixed"] is False
             and config["output"] == ["table", "json=grype.json", "sarif=grype.sarif"], "Grype settings")
-    # Grype decodes CycloneDX bom-ref and version into these fields, not Docker digests.
+    # Grype maps the CycloneDX reference and version to imageID and manifestDigest.
     target = scan["source"]["target"]
-    require(scan["source"]["type"] == "image" and target["imageID"] == source["id"]
-            and target["userInput"] == source["name"] and target["manifestDigest"] == source["version"], "Grype input")
+    require(scan["source"]["type"] == "image" and target["imageID"] == component_source["bom-ref"]
+            and target["userInput"] == component_source["name"]
+            and target["manifestDigest"] == component_source["version"], "Grype input")
     require(isinstance(scan["matches"], list), "Grype matches")
     for match in scan["matches"]:
         v, a = match["vulnerability"], match["artifact"]
         component = components[a["id"]]
         require(v["id"] and v["severity"] and a["type"] and a["name"] == component["name"]
-                and a["purl"] == component["purl"] and isinstance(a["locations"], list)
+                and a["version"] == component.get("version", "") and a["purl"] == component["purl"] and isinstance(a["locations"], list)
                 and all(loc["path"] for loc in a["locations"]), "Grype artifact")
     return config
 

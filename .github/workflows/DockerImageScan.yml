@@ -101,7 +101,10 @@ jobs:
       - name: Generate SBOM (CycloneDX format)
         working-directory: ${{ runner.temp }}
         run: |
-          syft dev-container:test -o cyclonedx-json=sbom.json -o syft-json=syft.json --scope squashed
+          image_id=$(docker image inspect dev-container:test --format '{{.Id}}')
+          syft dev-container:test --source-version "$image_id" --scope squashed \
+            -o cyclonedx-json=sbom.json -o syft-json=syft.json
+          jq '.metadata.component' sbom.json
           jq -e '.source | {id, name, version, type, metadata: (.metadata | {imageID, architecture, os})}' syft.json > evidence/source.json
           cat evidence/source.json
           sha256sum sbom.json > evidence/input.sha256

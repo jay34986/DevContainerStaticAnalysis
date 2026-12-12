@@ -55,7 +55,8 @@ def read(folder, arch, subject):
     meta = json.loads((evidence / "metadata.json").read_text())
     if meta["arch"] != arch or any(meta[key] != value for key, value in subject.items()):
         raise ValueError("wrong subject")
-    for name in ("evidence/source.json", "evidence/input.sha256", "sbom.json", "grype.json", "grype.sarif", "evidence/native.json", "evidence/db.json",
+    for name in ("evidence/source.json", "evidence/input.sha256", "sbom.json", "grype.json", "grype.sarif",
+                 "evidence/native.json", "evidence/db.json",
                  "evidence/db.sha256", "evidence/syft.txt", "evidence/grype.txt", "evidence/table.txt",
                  "evidence/syft.yaml", "evidence/grype.yaml", "evidence/warm.log", "evidence/inventory.json", "evidence/acquired.txt"):
         data = (folder / name).read_bytes()
@@ -71,7 +72,7 @@ def read(folder, arch, subject):
     for tool, version in (("syft", "1.44.0"), ("grype", "0.112.0")):
         if not re.search(r"(?m)^Version:\s+v?" + re.escape(version) + r"\s*$", (evidence / (tool + ".txt")).read_text()):
             raise ValueError(tool)
-    # Grype hydrates SQLite indexes locally. Compare the authenticated download
+    # Grype hydrates SQLite indexes locally. Compare the Grype-reported download
     # checksum across runners, but check local bytes before/after each scan.
     status = json.loads((evidence / "db.json").read_text())
     source = status["from"]
@@ -82,7 +83,7 @@ def read(folder, arch, subject):
     bom = json.loads((folder / "sbom.json").read_text())
     refs = verify_sbom(bom, identity, native)
     scan = json.loads((folder / "grype.json").read_text())
-    config = verify_scan(scan, status, identity, refs)
+    config = verify_scan(scan, status, bom["metadata"]["component"], refs)
     matches = scan["matches"]
     verify_sarif(json.loads((folder / "grype.sarif").read_text()), matches)
     conditions = [source, status["built"], status["schemaVersion"], native["observed"], meta["tree"],
@@ -102,7 +103,9 @@ def read(folder, arch, subject):
                                                  aliases=[i["id"] for i in match.get("relatedVulnerabilities", [])]))
     locations = [(key, loc["path"]) for key, rows in findings.items() for row in rows for loc in row["locations"]]
     summary = dict(location_occurrences=len(locations), key_paths=len(set(locations)),
-                   paths=len({path for _, path in locations}), components=len(components), by_type=packages_by_type, raw=len(matches), unique=len({m["vulnerability"]["id"] for m in matches}),
+                   paths=len({path for _, path in locations}), components=len(components),
+                   by_type=packages_by_type, raw=len(matches),
+                   unique=len({m["vulnerability"]["id"] for m in matches}),
                    pairs=len(findings), counts=counts, size=native["size"], warm=native["warm_seconds"])
     packages = {"|".join((c.get("type", ""), c.get("group", ""), c["name"], c.get("version", ""))) for c in components}
     inventory = json.loads((evidence / "inventory.json").read_text())
