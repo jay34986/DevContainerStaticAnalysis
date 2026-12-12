@@ -26,6 +26,68 @@ def save(path, obj):
     path.write_text(json.dumps(obj, indent=2))
 
 
+def external_stages(dockerfile):
+    """Accept literal tagged FROMs. Reject syntax we cannot bind to a material."""
+    aliases = set()
+    stages = {}
+    number = 0
+    for line in dockerfile.splitlines():
+        if not re.match(r"^\s*FROM\b", line, re.I):
+            continue
+        match = re.fullmatch(r"\s*FROM\s+([\w./:-]+)(?:\s+AS\s+([\w.-]+))?\s*", line, re.I)
+        require(match, "unsupported FROM")
+        base, alias = match.groups()
+        if base.lower() not in aliases and base.lower() != "scratch":
+            require(":" in base.split("/")[-1], "expected tagged base")
+            stages[str(number) + ":" + (alias or "")] = base
+        if alias:
+            require(alias.lower() not in aliases, "duplicate stage")
+            aliases.add(alias.lower())
+        number += 1
+    require(stages, "no external base")
+    return stages
+
+
+def observe(base):
+    raw = subprocess.check_output(["docker", "buildx", "imagetools", "inspect", "--raw", base])
+    manifests = {}
+    for entry in json.loads(raw)["manifests"]:
+        platform = entry["platform"]
+        cpu = platform["architecture"]
+        if platform["os"] == "linux" and cpu in ARCHES:
+            require(cpu not in manifests, "ambiguous manifest")
+            manifests[cpu] = entry["digest"]
+    require(manifests.keys() == ARCHES.keys(), "base platforms")
+    return dict(index="sha256:" + hashlib.sha256(raw).hexdigest(), manifests=manifests)
+
+
+def resolved_bases(arch, stages, observed, materials):
+    """Buildx reports the index OR a platform manifest, once per distinct source."""
+    require(set(stages.values()) == set(observed), "stage inventory")
+    actual = {}
+    for material in materials:
+        uri = material["uri"]
+        if not uri.startswith("pkg:docker/"):
+            continue
+        require(uri not in actual, "ambiguous material")
+        actual[uri] = "sha256:" + material["digest"]["sha256"]
+    resolved = {}
+    for stage, base in stages.items():
+        image, tag = base.rsplit(":", 1)
+        uri = f"pkg:docker/{image}@{tag}?platform=linux%2F{arch}"
+        record = observed[base]
+        index = record["index"]
+        children = record["manifests"]
+        require(children.keys() == ARCHES.keys() and len({index, *children.values()}) == 3
+                and all(re.fullmatch(r"sha256:[0-9a-f]{64}", d) for d in [index, *children.values()]), "invalid index")
+        digest = actual.get(uri)
+        require(digest in (index, children[arch]), "missing or inconsistent BuildKit material: " + uri)
+        resolved[stage] = dict(base=base, uri=uri, digest=digest, kind="index" if digest == index else "manifest",
+                               selected_manifest=children[arch])
+    require(set(actual) == {r["uri"] for r in resolved.values()}, "unexpected Docker material")
+    return resolved
+
+
 def builder(arch, root):
     runner, machine, _ = ARCHES[arch]
     require(os.environ["RUNNER_ARCH"] == runner and run("uname", "-m") == machine, "host")
@@ -40,14 +102,11 @@ def builder(arch, root):
     nodes = re.findall(r"^Name:\s+(\S+)", info, re.M)
     require(nodes == [name, name + "0"] and re.findall(r"^Endpoint:\s+(\S+)", info, re.M)
             in (["default"], ["unix:///var/run/docker.sock"]) and "docker-container" in info, "builder")
-    base = Path(".devcontainer/Dockerfile").read_text().split("FROM ")[1].split()[0]
-    raw = subprocess.check_output(["docker", "buildx", "imagetools", "inspect", "--raw", base])
-    manifests = {m["platform"]["architecture"]: m["digest"] for m in json.loads(raw)["manifests"]
-                 if m["platform"]["os"] == "linux"}
-    require(ARCHES.keys() <= manifests.keys(), "base platforms")
+    stages = external_stages(Path(".devcontainer/Dockerfile").read_text())
+    observed = {base: observe(base) for base in sorted(set(stages.values()))}
     save(root / "native.json", dict(builder=name, node=nodes[1], inspect=info, server=server,
-         runner=runner, machine=machine, arch=arch, base=base, manifests=manifests,
-         index=hashlib.sha256(raw).hexdigest(), docker=run("docker", "version"),
+         runner=runner, machine=machine, arch=arch, stages=stages, observed=observed,
+         docker=run("docker", "version"),
          buildx=run("docker", "buildx", "version"), python=run("python3", "-V"),
          label="ubuntu-24.04-arm" if arch == "arm64" else "ubuntu-24.04"))
 
@@ -67,6 +126,8 @@ def image(arch, root):
     require(platform == "linux/" + arch and inspect["Id"] == meta["containerimage.config.digest"], platform)
     cmd = ["docker", "run", "--rm", TAG]
     require(run(*cmd, "uname", "-m") == ARCHES[arch][1], "container")
+    materials = meta["buildx.build.provenance"]["materials"]
+    data.update(materials=materials, resolved=resolved_bases(arch, data["stages"], data["observed"], materials))
     binaries = {}
     for tool in ("actionlint", "ghalint", "hadolint", "shellcheck", "aws", "node", "python3.14", "rg"):
         path, header = run(*cmd, "python3.14", "-c",

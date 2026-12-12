@@ -100,7 +100,11 @@ jobs:
 
       - name: Generate SBOM (CycloneDX format)
         working-directory: ${{ runner.temp }}
-        run: syft dev-container:test -o cyclonedx-json --scope squashed > sbom.json
+        run: |
+          syft dev-container:test -o cyclonedx-json=sbom.json -o syft-json=syft.json --scope squashed
+          jq -e '.source | {id, name, version, type, metadata: (.metadata | {imageID, architecture, os})}' syft.json > evidence/source.json
+          cat evidence/source.json
+          sha256sum sbom.json > evidence/input.sha256
 
       - name: Scan SBOM with Grype
         working-directory: ${{ runner.temp }}
@@ -111,7 +115,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           test -s sbom.json && test -s grype.json && test -s grype.sarif
-          sha256sum -c evidence/db.sha256
+          sha256sum -c evidence/db.sha256 evidence/input.sha256
           python3 "$GITHUB_WORKSPACE/scripts/native_image.py" report
 
       - name: Store SBOM and scan reports

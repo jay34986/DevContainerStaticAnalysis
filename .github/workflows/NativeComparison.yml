@@ -35,7 +35,7 @@ jobs:
         with:
           pattern: devcontainer-security-*
           path: ${{ runner.temp }}/reports
-      - run: python3 scripts/compare_native.py "$RUNNER_TEMP/reports" > comparison.json
+      - run: python3 -m scripts.compare_native "$RUNNER_TEMP/reports" > comparison.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: native-comparison
