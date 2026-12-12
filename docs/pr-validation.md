@@ -12,6 +12,7 @@ PR の変更判定はベースコミットの分類器で実行します。
 | --- | --- |
 | `.devcontainer/**` | Docker-free 単体テスト、Hadolint、イメージビルド・スキャン・テスト |
 | README 生成スクリプト、バージョン・README 生成・CI の単体テスト、Jev の実装・単体テスト・JSON 設定 | Docker-free 単体テスト |
+| Dependabot 分類スクリプトとそのテスト | Docker-free 単体テスト |
 | `scripts/dependency_versions.py` | Docker-free 単体テスト、イメージビルド・スキャン・テスト |
 | その他の `tests/**`（イメージテスト、バージョン比較、Linter fixture を含む） | Docker-free 単体テスト、イメージビルド・スキャン・テスト |
 | `config/yamllint_config.yml` | Yamllint、イメージビルド・スキャン・テスト |
@@ -86,6 +87,7 @@ GitHub Actions の `github.sha` が示す PR のマージコミットをチェ�
 
 Dependabot Jev Review は独立しており、通常の PR でのスキップや Jev の分類・承認結果を
 集約ゲートの入力にしません。通常の CI は Dependabot の PR でも同じ基準で動きます。
+[Dependabot PR の整理・分類](dependabot-triage.md) の単体テストは固定データとモックで実行します。
 
 ## 実行権限と残存リスク
 

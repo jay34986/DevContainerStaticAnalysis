@@ -33,3 +33,12 @@ updates:
     target-branch: "develop"
     cooldown:
       default-days: 7
+    groups:
+      secretlint:
+        applies-to: "version-updates"
+        patterns:
+          - "secretlint"
+          - "@secretlint/secretlint-rule-preset-recommend"
+        update-types:
+          - "minor"
+          - "patch"
