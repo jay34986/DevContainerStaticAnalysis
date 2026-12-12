@@ -115,6 +115,8 @@ def _evaluate(snapshot, now, origin):
     current = live and meta["source"] == "github_rest" and fresh
     result = {
         "schema_version": 1, "mode": "dry_run", "policy_version": rules["policy_version"],
+        "policy_schema_version": rules["schema_version"], "policy_sha256": POLICY_V1,
+        "trusted_code_sha": None, "expected_code_sha": report["develop_sha"],
         "repository": report["repository"], "base_branch": report["base_branch"], "develop_sha": report["develop_sha"],
         "origin": origin, "acquisition": {**meta, "replayed": not live}, "evaluated_at": now.isoformat(),
         "freshness": ("fresh" if current else "invalid") if live else "unverified",

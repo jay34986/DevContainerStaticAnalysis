@@ -27,6 +27,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: "false"
+      - name: Verify checkout ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Validate the generated README inventory
         id: readme
         env:

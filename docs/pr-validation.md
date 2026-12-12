@@ -139,3 +139,8 @@ rpm/バイナリの配布状況、サードパーティ Action、スキャン、
 後続 Issue で手動 arm64 を実行し、amd64 と比較したうえで必須化を判断します。
 
 - [GitHub ホストランナーの仕様と公開リポジトリの利用条件](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+
+## 検証用 SHA の記録
+
+changes、unit、image、dockerfile は checkout 直後に HEAD と GITHUB_SHA を照合する。
+[証拠診断](trusted-ci.md) は固定定義と SHA を含む成功ステップを照合する。権限、イベント、Secrets は変更しない。

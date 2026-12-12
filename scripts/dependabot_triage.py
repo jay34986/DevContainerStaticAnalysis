@@ -206,8 +206,7 @@ def action_tags(gh: ReadOnlyGitHub, texts: dict, tags: dict) -> None:
                     tags[key] = {"error": reason(exc)}
 
 
-def fixed_manifest(gh: ReadOnlyGitHub, path: str, commit: str, trees: dict) -> str | None:
-    """Distinguish absence from a failed read and reject symlinks and executable manifests."""
+def fixed_tree(gh: ReadOnlyGitHub, commit: str, trees: dict) -> dict:
     if commit not in trees:
         info = json_object(gh.get(f"git/commits/{commit}"))
         require(sha(info["sha"]) == commit, "Git commit SHA mismatch")
@@ -218,7 +217,12 @@ def fixed_manifest(gh: ReadOnlyGitHub, path: str, commit: str, trees: dict) -> s
         entries = {entry["path"]: entry for entry in tree["tree"]}
         require(len(entries) == len(tree["tree"]), "Duplicate Git tree path")
         trees[commit] = entries
-    entry = trees[commit].get(path)
+    return trees[commit]
+
+
+def fixed_manifest(gh: ReadOnlyGitHub, path: str, commit: str, trees: dict) -> str | None:
+    """Distinguish absence from a failed read and reject symlinks and executable manifests."""
+    entry = fixed_tree(gh, commit, trees).get(path)
     if entry is None:
         return None
     require(entry["type"] == "blob" and entry["mode"] == "100644", "Unsupported manifest file type or mode")
