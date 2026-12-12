@@ -30,7 +30,14 @@ def read(folder, arch):
     for tool, version in (("syft", "1.44.0"), ("grype", "0.112.0")):
         if not re.search(r"(?m)^Version:\s+v?" + re.escape(version) + r"\s*$", (evidence / (tool + ".txt")).read_text()):
             raise ValueError(tool)
-    conditions = [db, native["index"], meta["tree"], *(meta["hashes"]["evidence/" + f] for f in ("syft.yaml", "grype.yaml"))]
+    # Grype hydrates SQLite indexes locally. Compare the authenticated download
+    # checksum across runners, but check local bytes before/after each scan.
+    status = json.loads((evidence / "db.json").read_text())
+    source = status["from"]
+    if (status["valid"] is not True or not status["built"] or not status["schemaVersion"]
+            or not re.fullmatch(r"https://grype[.]anchore[.]io/databases/v6/[\w.:-]+[?]checksum=sha256%3A[0-9a-f]{64}", source)):
+        raise ValueError("missing Grype archive identity")
+    conditions = [source, status["built"], status["schemaVersion"], native["index"], meta["tree"], *(meta["hashes"]["evidence/" + f] for f in ("syft.yaml", "grype.yaml"))]
     components = json.loads((folder / "sbom.json").read_text())["components"]
     matches = json.loads((folder / "grype.json").read_text())["matches"]
     findings = {}

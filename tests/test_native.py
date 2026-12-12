@@ -94,7 +94,7 @@ def test_image(tmp_path, monkeypatch, bad):
         native.image("arm64", tmp_path)
 
 
-@pytest.mark.parametrize("bad", [None, "arch", "sha", "missing", "digest", "db", "scanner", "attempt"])
+@pytest.mark.parametrize("bad", [None, "arch", "sha", "missing", "digest", "db", "invalid_db", "scanner", "attempt"])
 def test_compare(tmp_path, monkeypatch, bad):
     for key, value in (("SHA", "sha"), ("RUN_ID", "123"), ("RUN_ATTEMPT", "1")):
         monkeypatch.setenv("GITHUB_" + key, value)
@@ -112,7 +112,13 @@ def test_compare(tmp_path, monkeypatch, bad):
             (evidence / name).write_text("data")
         (evidence / "syft.txt").write_text("Version: 1.44.0")
         (evidence / "grype.txt").write_text("Version: 0.112.0")
-        (evidence / "db.sha256").write_text(("b" if bad == "db" and arch == "arm64" else "a") * 64)
+        # Same verified archive can yield different local SQLite indexes.
+        (evidence / "db.sha256").write_text(("a" if arch == "amd64" else "b") * 64)
+        checksum = ("c" if bad == "db" and arch == "arm64" else "d") * 64
+        native.save(evidence / "db.json", {
+            "from": "https://grype.anchore.io/databases/v6/db.tar.zst?checksum=sha256%3A" + checksum,
+            "valid": bad != "invalid_db", "built": "2026-12-12T06:22:59Z", "schemaVersion": "v6.1.10",
+        })
         hashes = {str(f.relative_to(folder)): hashlib.sha256(f.read_bytes()).hexdigest()
                   for f in folder.rglob("*") if f.is_file()}
         meta = dict(arch=arch, checkout_sha="sha", run_id="123", attempt="1", tree="tree", hashes=hashes)

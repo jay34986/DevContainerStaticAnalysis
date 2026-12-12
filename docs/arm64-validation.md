@@ -85,8 +85,15 @@ releasever=latest、wheel、npm の推移依存は取得時期でも変わる。
 
 Syft 1.44.0 の squashed CycloneDX、Grype 0.112.0 の JSON、SARIF、表を保存。
 各ジョブで DB を取得後、自動更新を止め、展開済み vulnerability.db をスキャン前後に SHA256 検算。
-取得時刻は acquired.txt、構築時刻は db.json。配布アーカイブの同一性は保証しない。
-比較は DB 本体、設定、ソース tree、base index が一致する場合だけ行う。
+取得時刻は acquired.txt、構築時刻は db.json。比較は valid な DB の配布 URL と
+アーカイブ SHA256、構築時刻、schema、設定、スキャナ固定版、ソース tree、base index が一致する場合だけ行う。
+[run 48972160902](https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48972160902)
+では同一配布物でも展開後の SHA256 が異なり、旧比較が停止した。
+[Grype のインポート処理](https://github.com/anchore/grype/blob/v0.112.0/grype/db/v6/installation/curator.go)
+はローカルで索引を整備する。差のあるバイトの原因までは特定していない。
+展開後ハッシュは各ジョブの改変検査用とし、配布物が違えば両ジョブを再実行する。
+この run の配布元は v6.1.10、2026-12-12T06:22:59Z 構築、
+SHA256 2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf。
 両方で raw 490、ID 268、ID × 種類 × 名称 × バージョン 468。
 Critical 10、High 301、Medium 151、Low 18、Unknown 10、全 490 が fixed（修正候補あり）。
 別名は統合せず details の aliases、重複は locations と配列で確認する。
