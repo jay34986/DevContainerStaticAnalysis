@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "policy_version": "1",
+  "repository": "jay34986/DevContainerStaticAnalysis",
+  "base_branch": "develop",
+  "author": "dependabot[bot]",
+  "manifests": {
+    ".devcontainer/package.json": {
+      "ecosystem": "npm",
+      "section": "dependencies",
+      "names": ["secretlint", "@secretlint/secretlint-rule-preset-recommend", "markdownlint-cli2"]
+    },
+    ".devcontainer/requirements.txt": {
+      "ecosystem": "pip",
+      "section": "development-tool",
+      "names": ["cfn-lint", "yamllint"]
+    }
+  },
+  "updates": ["patch"],
+  "minimum_major": 1,
+  "multiple": "all",
+  "protected": [
+    ".github/**", "scripts/**", "tests/**", "config/**", "README.md",
+    ".devcontainer/Dockerfile", ".devcontainer/devcontainer.json",
+    ".devcontainer/bootstrap-requirements.txt"
+  ],
+  "unknown_paths": "deny",
+  "required_gates": ["candidate_policy", "trusted_ci", "approval", "vulnerability_delta", "revalidation", "execution_safety"],
+  "max_age_seconds": 600
+}

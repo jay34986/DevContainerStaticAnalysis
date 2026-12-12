@@ -13,6 +13,7 @@ PR の変更判定はベースコミットの分類器で実行します。
 | `.devcontainer/**` | Docker-free 単体テスト、Hadolint、イメージビルド・スキャン・テスト |
 | README 生成スクリプト、バージョン・README 生成・CI の単体テスト、Jev の実装・単体テスト・JSON 設定 | Docker-free 単体テスト |
 | Dependabot 分類スクリプトとそのテスト | Docker-free 単体テスト |
+| [候補ポリシー](merge-policy.md) の JSON、判定スクリプト、単体テスト | Docker-free 単体テスト |
 | `scripts/dependency_versions.py` | Docker-free 単体テスト、イメージビルド・スキャン・テスト |
 | その他の `tests/**`（イメージテスト、バージョン比較、Linter fixture を含む） | Docker-free 単体テスト、イメージビルド・スキャン・テスト |
 | `config/yamllint_config.yml` | Yamllint、イメージビルド・スキャン・テスト |

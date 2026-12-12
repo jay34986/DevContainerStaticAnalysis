@@ -1,0 +1,214 @@
+"""Read-only Dependabot candidate selection. No execution or approval path."""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+from datetime import datetime, timezone
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+if __package__:
+    from . import dependabot_triage as triage
+else:
+    import dependabot_triage as triage
+
+CONFIG = triage.ROOT / "config"
+# Bind v1 to one reviewed semantic document, including all mandatory gates.
+POLICY_V1 = "4c727465a74cc83adc81bd3b3417e2c7a21c0b48d31ab00f1627cf297dcf3692"
+
+
+def read_json(path):
+    with path.open("rb") as stream:
+        raw = stream.read(triage.SNAPSHOT_LIMIT + 1)
+    triage.require(len(raw) <= triage.SNAPSHOT_LIMIT, "Input too large")
+    return json.loads(raw, object_pairs_hook=triage.unique_snapshot_keys)
+
+
+def policy():
+    data = read_json(CONFIG / "merge-policy.json")
+    canonical = json.dumps(data, sort_keys=True, allow_nan=False).encode()
+    triage.require(hashlib.sha256(canonical).hexdigest() == POLICY_V1, "Unsupported policy")
+    return data
+
+
+def allowed(dep, rules):
+    rule = rules["manifests"].get(dep["file"])
+    if not (rule and dep["ecosystem"] == rule["ecosystem"] and dep["location"] == [rule["section"]]
+            and dep["name"] in rule["names"] and dep["update_type"] in rules["updates"]
+            and dep["zero_major"] is False and dep["application"] == "unapplied"
+            and not dep["uncertainty"] and not dep["relations"] and dep["develop"] == dep["before"]):
+        return False
+    versions = []
+    for side in ("before", "after"):
+        ref = dep[side]
+        if not ref or ref["version"] != ref["ref"] or not triage.manifests.TRIPLET.fullmatch(ref["ref"]):
+            return False
+        versions.append(triage.manifests.numeric_version(ref["ref"]))
+    old, new = versions
+    return old[0] >= rules["minimum_major"] and old[:2] == new[:2] and old[2] < new[2]
+
+
+def versions_only(texts, deps):
+    """Reconstruct exact bytes to exclude formatting, comments and hidden edits."""
+    expected = texts["origin"]
+    for dep in deps:
+        name = re.escape(dep["name"])
+        old = re.escape(dep["before"]["ref"])
+        pattern = (rf'("{name}"[ \t]*:[ \t]*"){old}(?=")' if dep["ecosystem"] == "npm"
+                   else rf"^({name}==){old}(?=\r?$)")
+        expected, count = re.subn(pattern, lambda m: m[1] + dep["after"]["ref"], expected, flags=re.M)
+        if count != 1:
+            return False
+    return bool(deps) and expected == texts["head"]
+
+
+def checks_for(row, raw, rules, develop):
+    pr, deps = row["pr"], row["dependencies"]
+    base, head = pr["base"]["sha"], pr["head"]["sha"]
+    files = row["files"]
+    paths = {f["filename"] for f in files}
+    files_ok = (bool(paths) and paths <= rules["manifests"].keys()
+                and not any(fnmatchcase(path, pattern) for path in paths for pattern in rules["protected"])
+                and all(f["status"] == "modified" and not f.get("previous_filename") for f in files))
+    deps_ok = bool(deps) and all(allowed(d, rules) for d in deps)
+    return {
+        "scope": pr["author"] == rules["author"] and pr["state"] == "open" and pr["draft"] is False
+                 and pr["base"]["ref"] == rules["base_branch"]
+                 and all(pr[s]["repo"] == rules["repository"] for s in ("base", "head")),
+        "comparison": pr == raw["pr"] and row["comparison"] == {
+            "origin_sha": raw.get("origin_sha"), "reason": "merge_base_of_pr_base_and_head",
+            "base_sha": base, "head_sha": head, "develop_sha": develop},
+        "mergeable": base == develop and pr["mergeable"] is True
+                     and row["mergeability"]["reported"] is True
+                     and row["mergeability"] == triage.merge_assessment(pr, develop)[0],
+        "files": files_ok and files == raw["files"] and row["other_changes"] is False,
+        "dependencies": deps_ok and {d["file"] for d in deps} == paths,
+        "versions_only": files_ok and deps_ok and row["complete"] is True and all(
+            versions_only(raw["texts"][path], [d for d in deps if d["file"] == path]) for path in paths),
+        "unapplied": row["application"] == "unapplied" and bool(deps)
+                     and all(d["application"] == "unapplied" for d in deps),
+        "independent": row["relationship"] == "none" and row["related_prs"] == [],
+        "triage": row["risk"] == row["next_step"] == "further_evaluation" and row["risk_reasons"] == [],
+        "complete": row["complete"] is True and row["uncertainty"] == [] and raw["errors"] == [],
+    }
+
+
+def _evaluate(snapshot, now, origin):
+    rules = policy()
+    # Accept only raw evidence. Recompute every v1 field, including cross-PR relations.
+    report = triage.classify(snapshot, read_json(CONFIG / "jev-review.json"),
+                             expected_repository=rules["repository"])
+    live = origin == "collector"
+    meta = snapshot["acquisition"]
+    start = triage.timestamp(meta["started_at"])
+    end = triage.timestamp(meta["reconciled_at"]) if "reconciled_at" in meta else None
+    fresh = bool(end and start <= end <= now and (now - start).total_seconds() <= rules["max_age_seconds"])
+    raw = {r["pr"]["number"]: r for r in snapshot["prs"]}
+    triage.require(type(report["schema_version"]) is int and report["schema_version"] == 1
+                   and report["base_branch"] == rules["base_branch"] and report["repository"] == rules["repository"]
+                   and report["develop_sha"] == snapshot.get("develop_sha")
+                   and [r["pr"]["number"] for r in report["prs"]] == sorted(raw), "Invalid inventory")
+    complete = (report["complete"] is True and report["errors"] == [] and snapshot["errors"] == []
+                and all(r["complete"] is True and r["uncertainty"] == [] for r in report["prs"]))
+    current = live and meta["source"] == "github_rest" and fresh
+    result = {
+        "schema_version": 1, "mode": "dry_run", "policy_version": rules["policy_version"],
+        "repository": report["repository"], "base_branch": report["base_branch"], "develop_sha": report["develop_sha"],
+        "origin": origin, "acquisition": {**meta, "replayed": not live}, "evaluated_at": now.isoformat(),
+        "freshness": ("fresh" if current else "invalid") if live else "unverified",
+        "complete": complete and (current or not live), "merge_authorized": False,
+        "errors": ([] if complete else ["incomplete_collection_or_classification"])
+                  + (["invalid_acquisition"] if live and not current else []),
+        "prs": [],
+    }
+    referenced = {rel["pr"] for r in report["prs"] for rel in r["related_prs"]}
+    for row in report["prs"]:
+        number = row["pr"]["number"]
+        checks = checks_for(row, raw[number], rules, report["develop_sha"])
+        checks["independent"] = checks["independent"] and number not in referenced
+        checks["inventory"] = complete
+        matches = all(checks.values())
+        checks["current_collection"] = current
+        if not checks["scope"]:
+            status = "rejected"
+        elif not complete or not checks["comparison"]:
+            status = "revalidate"
+        elif not matches:
+            status = "human_review"
+        elif not current:
+            status = "revalidate"
+        else:
+            status = "candidate"
+        candidate = status == "candidate"
+        gates = {name: {"status": "not_implemented"} for name in rules["required_gates"]}
+        gates["candidate_policy"] = {"status": "pass" if candidate else "unknown" if status == "revalidate" else "fail"}
+        result["prs"].append({
+            "number": number, "candidate_status": status, "policy_match": matches, "checks": checks,
+            "next_step": "await_required_evidence" if candidate else status,
+            "merge_authorized": False, "gates": gates, "triage": row,
+            "reasons": [name for name, ok in checks.items() if not ok] + row["risk_reasons"],
+        })
+    return result
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+def collect():
+    token = os.getenv("GH_TOKEN") or os.getenv("GITHUB_TOKEN", "")
+    snapshot = triage.collect(triage.ReadOnlyGitHub(triage.REPOSITORY, token, allow_anonymous=True))
+    snapshot["acquisition"]["reconciled_at"] = utcnow().isoformat()
+    return _evaluate(snapshot, utcnow(), "collector")
+
+
+def replay(snapshot, now, kind="snapshot"):
+    triage.require(kind in ("snapshot", "fixture", "reconstructed", "untrusted"), "Invalid replay kind")
+    return _evaluate(snapshot, now, kind)
+
+
+def render(result):
+    if "prs" not in result:
+        return "Evaluation failed (merge_authorized=false)"
+    lines = [f"{result['origin']} policy={result['policy_version']} develop={result['develop_sha']} "
+             f"freshness={result['freshness']} merge_authorized=false", *result["errors"]]
+    for item in result["prs"]:
+        comparison = item["triage"]["comparison"]
+        lines.append(f"#{item['number']} {item['candidate_status']} head={comparison['head_sha']} "
+                     f"base={comparison['base_sha']} match={item['policy_match']}")
+        lines.append("  " + " ".join(f"{k}={v['status']}" for k, v in item["gates"].items()))
+        lines.append("  " + " ".join(f"{k}={v}" for k, v in item["checks"].items()))
+        lines.extend("  " + s for s in item["triage"]["risk_reasons"])
+    return "\n".join(json.dumps(line)[1:-1] for line in lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--snapshot-in", type=Path)
+    parser.add_argument("--kind", choices=("snapshot", "fixture", "reconstructed", "untrusted"))
+    parser.add_argument("--at")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    try:
+        if args.snapshot_in:
+            result = replay(read_json(args.snapshot_in), triage.timestamp(args.at) if args.at else utcnow(),
+                            args.kind or "snapshot")
+        else:
+            triage.require(args.at is None and args.kind is None, "Replay options require a snapshot")
+            result = collect()
+        output = json.dumps(result, sort_keys=True) if args.json else render(result)
+        for key in ("GH_TOKEN", "GITHUB_TOKEN"):
+            secret = os.getenv(key)
+            if secret and json.dumps(secret)[1:-1] in output:
+                raise triage.ReviewError("Unsafe output")
+    except (*triage.CLI_ERRORS, OverflowError):
+        result = {"complete": False, "merge_authorized": False, "errors": ["invalid_input_policy_or_collection"]}
+        output = json.dumps(result) if args.json else render(result)
+    print(output)
+    return 0 if result["complete"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
