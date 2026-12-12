@@ -9,13 +9,16 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
 import pytest
+import yaml
+import test_dependabot_triage as triage
+from scripts import issue_jev
 import test_jev_review as fixtures
 from scripts import jev_evidence as e
 
 START = datetime(2026, 12, 12, tzinfo=timezone.utc)
 NOW = START + timedelta(seconds=5)
 BASE, HEAD, MERGE = fixtures.BASE, fixtures.SHA, "c" * 40
-ORIGIN = dict(workflow_id=8, run_number=12, run_id=13, attempt=2, job_id=14, actor_id=15, event="workflow_dispatch")
+ORIGIN = dict(workflow_sha=BASE, workflow_id=8, run_number=12, run_id=13, attempt=2, job_id=14, actor_id=15, event="workflow_dispatch")
 
 
 @pytest.fixture(scope="module")
@@ -55,7 +58,7 @@ class Flow:
                         path=e.WORKFLOW, repository=dict(id=e.ci.REPO_ID), head_branch="develop",
                         actor=dict(id=15), triggering_actor=dict(id=15), created_at=START.isoformat(),
                         run_started_at=START.isoformat(), updated_at=NOW.isoformat())
-        self.job = dict(common, id=14, run_id=13, name="Dependabot Jev Review", started_at=START.isoformat(),
+        self.job = dict(common, id=14, run_id=13, name="Issue Jev evidence", started_at=START.isoformat(),
                         completed_at=NOW.isoformat())
         self.api = {"pulls/190": pr, "git/ref/heads/develop": dict(object=dict(sha=BASE)),
                     f'collaborators/{self.user["login"]}/permission': dict(user=deepcopy(self.user), permission="write"),
@@ -66,6 +69,14 @@ class Flow:
         self.blobs = {BASE: "yamllint==1.38.0\n", HEAD: "yamllint==1.38.1\n"}
         monkeypatch.setattr(e.t, "fixed_manifest", lambda gh, path, commit, trees: self.blobs[commit])
         monkeypatch.setattr(e.ci, "merge_target", lambda *args: "d" * 40)
+        monkeypatch.setattr(triage, "REPO", e.t.REPOSITORY)
+        monkeypatch.setattr(triage, "DEVELOP", BASE)
+        monkeypatch.setattr(e.ev.policy, "utcnow", lambda: START)
+        self.record = triage.evidence(190, triage.PIP, self.blobs[BASE], self.blobs[HEAD], self.blobs[BASE])
+        self.record["pr"] = deepcopy(self.row["triage"]["pr"])
+        self.inventory = triage.snapshot(self.record)
+        self.inventory["acquisition"].update(source="github_rest", started_at=START.isoformat())
+        monkeypatch.setattr(e.t, "collect", lambda gh: deepcopy(self.inventory))
         answer = deepcopy(fixtures.ANSWER)
         answer["answers"]["review"].update(confidence=0.4, probabilities=dict(
             AUTO_APPROVE=0.6, HUMAN_REVIEW=0.4, UNCERTAIN=0.0))
@@ -75,13 +86,18 @@ class Flow:
         self.body = json.loads(self.raw)["body"]
         self.ledger = e.Ledger(sqlite3.connect(":memory:"))
         self.ledger.initialize()
-        self.ledger.reserve(self.body)
-        self.receipt = e.bind(self.gh, self.row, self.raw, self.profile, self.expected, keys[1], NOW, self.review if bot else None)
+        # The job finished before the review, even though verification may run later.
+        self.run["updated_at"] = self.job["completed_at"] = (START + timedelta(seconds=1)).isoformat()
+        prepared = e.prepare(self.gh, self.row, self.raw, self.profile, self.expected, self.ledger,
+                             lambda: START + timedelta(seconds=1))
+        self.ledger.start(prepared, START + timedelta(seconds=1))
+        self.receipt = e.bind(self.gh, self.row, self.raw, self.profile, self.expected, keys[1],
+                              self.review if bot else None, ledger=self.ledger, clock=lambda: NOW)
         self.link = json.loads(self.receipt)["body"]
-        self.ledger.finish(self.link)
+        self.archive = None
 
     def verify(self, now=NOW):
-        result = e.verify(self.gh, self.row, self.profile, self.expected, self.raw, self.receipt, self.ledger, lambda: now)
+        result = e.verify(self.gh, self.row, self.profile, self.expected, self.raw, self.receipt, self.ledger, lambda: now, archive=self.archive)
         assert result["merge_authorized"] is False and result["status"] == "unknown"
         for name in ("jev", "review"):
             assert result[name]["authenticity"] == "unverified" and result[name]["status"] == "unknown"
@@ -201,9 +217,9 @@ def test_expiry(flow):
 
 def test_reuse(flow):
     with pytest.raises(sqlite3.IntegrityError):
-        flow.ledger.reserve(dict(flow.body, evidence_id="replacement"))
+        flow.ledger.reserve(retry(flow), NOW)
     with pytest.raises(e.jev.ReviewError):
-        flow.ledger.finish(flow.link)
+        flow.ledger.finalize(flow.body, flow.link, flow.keys[1])
     flow.ledger.revoke(flow.body["evidence_id"])
     flow.reject()
 
@@ -217,7 +233,7 @@ def test_creation(keys, monkeypatch):
     flow = Flow(keys, monkeypatch, True)
     for creation in (None, dict(flow.review, id=123), dict(flow.review, state="PENDING")):
         with pytest.raises(e.jev.ReviewError):
-            e.bind(flow.gh, flow.row, flow.raw, flow.profile, flow.expected, keys[1], NOW, creation)
+            e.binding(flow.body, flow.link["review"], flow.profile, NOW, creation)
 
 
 def test_failed(flow):
@@ -254,11 +270,12 @@ def test_permission(flow):
 def test_pending(flow):
     ledger = e.Ledger(sqlite3.connect(":memory:"))
     ledger.initialize()
-    ledger.reserve(flow.body)
+    ledger.reserve(flow.body, START)
+    ledger.start(flow.body, START)
     flow.ledger = ledger
     flow.reject()
     with pytest.raises(sqlite3.IntegrityError):
-        ledger.reserve(flow.body)
+        ledger.reserve(flow.body, START)
 
 
 def test_review_link(flow):
@@ -347,3 +364,332 @@ def test_disabled_automation(keys, monkeypatch):
     flow = Flow(keys, monkeypatch, True)
     flow.expected = replace(flow.expected, enabled=False)
     flow.reject()
+
+
+def dispatch_context(flow):
+    flow.run["status"] = flow.job["status"] = "in_progress"
+    flow.run["conclusion"] = flow.job["conclusion"] = None
+    flow.api["actions/runs/13"] = flow.run
+    return dict(GITHUB_SHA=BASE, GITHUB_REPOSITORY=e.t.REPOSITORY, GITHUB_REPOSITORY_ID=str(e.ci.REPO_ID),
+                GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/develop", DEFINITION_SHA=BASE,
+                GITHUB_WORKFLOW_REF=f"{e.t.REPOSITORY}/{e.WORKFLOW}@refs/heads/develop", PR_NUMBER="190",
+                GITHUB_RUN_ID="13", GITHUB_RUN_ATTEMPT="2")
+
+
+def test_dispatch_contract(flow):
+    doc = yaml.safe_load((e.t.ROOT / e.WORKFLOW).read_text())
+    job = doc["jobs"]["issue"]
+    assert set(doc[True]) == {"workflow_dispatch"}
+    assert doc[True]["workflow_dispatch"]["inputs"]["pr_number"]["required"] is True
+    assert doc["permissions"] == {} and job["permissions"] == dict(actions="read", contents="read", **{"pull-requests": "read"})
+    assert job["if"] == ("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' && "
+                         "vars.JEV_EVIDENCE_ENABLED == 'true'")
+    assert job["name"] == flow.job["name"]
+    checkout, issue = job["steps"]
+    assert checkout["with"] == {"ref": "${{ github.sha }}", "persist-credentials": "false"}
+    assert issue["env"]["DEFINITION_SHA"] == "${{ github.workflow_sha }}"
+    assert issue["env"]["PR_NUMBER"] == "${{ inputs.pr_number }}"
+    assert "python3 -B -m scripts.issue_jev" in issue["run"]
+    env = dispatch_context(flow)
+    raw = issue_jev.dispatch(flow.gh, env, flow.profile, flow.keys[0], "dummy-secret", lambda: START)
+    assert e.open_signed(raw, "evaluation", flow.profile.evaluation_key) == flow.body
+    flow.reject()
+    for record in (flow.run, flow.job):
+        record.update(status="completed", conclusion="success")
+    flow.raw = raw
+    assert flow.verify()["correspondence"] == "matched"
+
+
+@pytest.mark.parametrize("key,value", [("DEFINITION_SHA", HEAD), ("GITHUB_SHA", HEAD),
+                                       ("GITHUB_REF", "refs/heads/main"), ("GITHUB_WORKFLOW_REF", "other"),
+                                       ("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_RUN_ATTEMPT", "1")])
+def test_wrong_dispatch(flow, key, value):
+    env = dispatch_context(flow)
+    env[key] = value
+    flow.request.reset_mock()
+    with pytest.raises(e.jev.ReviewError):
+        issue_jev.dispatch(flow.gh, env, flow.profile, flow.keys[0], "dummy-secret")
+    flow.request.assert_not_called()
+
+
+@pytest.mark.parametrize("case", ["patch", "minor", "major", "zero", "unknown", "extra", "partial",
+                                  "duplicate", "successor", "stale", "incomplete", "external"])
+def test_candidate_inventory(flow, case):
+    before, after = {"minor": ("1.0.0", "1.1.0"), "major": ("1.0.0", "2.0.0"),
+                     "zero": ("0.1.0", "0.1.1")}.get(case, ("1.0.0", "1.0.1"))
+    name = "other" if case == "unknown" else "yamllint"
+    old, new = f"{name}=={before}\n", f"{name}=={after}\n"
+    current = old
+    if case == "extra":
+        new += "# non-version change\n"
+    if case == "partial":
+        current = new + "cfn-lint==1.0.0\n"
+        old += "cfn-lint==1.0.0\n"
+        new += "cfn-lint==1.0.1\n"
+    flow.record["texts"][triage.PIP].update(origin=old, head=new, develop=current)
+    flow.blobs.update({BASE: current, HEAD: new})
+    if case in ("duplicate", "successor"):
+        other = new if case == "duplicate" else "yamllint==1.0.2\n"
+        flow.inventory["prs"].append(triage.evidence(191, triage.PIP, old, other, old))
+    if case == "stale":
+        flow.inventory["acquisition"]["started_at"] = (START - 2 * e.TTL).isoformat()
+    if case == "incomplete":
+        flow.inventory["errors"] = ["partial"]
+    if case == "external":
+        flow.inventory["acquisition"].update(source="fixture")
+    flow.request.reset_mock()
+    assert flow.row["candidate_status"] == "candidate"
+    if case == "patch":
+        assert e.issue(flow.gh, flow.row, flow.profile, flow.expected, ORIGIN, flow.keys[0], "dummy", lambda: START)
+        flow.request.assert_called_once()
+    else:
+        with pytest.raises(e.jev.ReviewError, match="candidate_policy|inventory"):
+            e.issue(flow.gh, flow.row, flow.profile, flow.expected, ORIGIN, flow.keys[0], "dummy", lambda: START)
+        flow.request.assert_not_called()
+
+
+def new_ledger(db=":memory:"):
+    ledger = e.Ledger(sqlite3.connect(db))
+    ledger.initialize()
+    return ledger
+
+
+def retry(flow, when=NOW):
+    raw = e.issue(flow.gh, flow.row, flow.profile, flow.expected, dict(ORIGIN, run_id=99, run_number=99),
+                  flow.keys[0], "dummy", lambda: when)
+    return e.open_signed(raw, "evaluation", flow.profile.evaluation_key)
+
+
+@pytest.mark.parametrize("reason", ["expired", "failed", "revoked"])
+def test_safe_retry(flow, reason):
+    ledger = new_ledger()
+    ledger.reserve(flow.body, START)
+    when = NOW
+    if reason == "expired":
+        when = START + e.TTL
+        with pytest.raises(e.jev.ReviewError):
+            ledger.start(flow.body, when)
+    elif reason == "failed":
+        ledger.start(flow.body, START)
+        ledger.confirmed_failure(flow.body["evidence_id"])
+    else:
+        ledger.revoke(flow.body["evidence_id"])
+    with pytest.raises((sqlite3.IntegrityError, e.jev.ReviewError)):
+        ledger.reserve(flow.body, when)
+    fresh = retry(flow, when)
+    assert e.operation(fresh) == e.operation(flow.body) and fresh["evidence_id"] != flow.body["evidence_id"]
+    ledger.reserve(fresh, when)
+    ledger.start(fresh, when)
+    with pytest.raises(e.jev.ReviewError):
+        ledger.start(flow.body, when)
+    assert ledger.pending(fresh, when) == when.timestamp()
+
+
+@pytest.mark.parametrize("state", ["pending", "unknown", "revoked", "bound"])
+def test_ambiguous_retry(flow, state):
+    ledger = new_ledger()
+    ledger.reserve(flow.body, START)
+    ledger.start(flow.body, START)
+    if state == "unknown":
+        ledger.uncertain(flow.body["evidence_id"])
+        with pytest.raises(e.jev.ReviewError):
+            ledger.confirmed_failure(flow.body["evidence_id"])
+    if state == "bound":
+        ledger.finalize(flow.body, flow.link, flow.keys[1])
+    if state in ("revoked", "bound"):
+        ledger.revoke(flow.body["evidence_id"])
+    when = START + e.TTL
+    with pytest.raises(sqlite3.IntegrityError):
+        ledger.reserve(retry(flow, when), when)
+    with pytest.raises(e.jev.ReviewError):
+        ledger.start(flow.body, NOW)
+
+
+@pytest.mark.parametrize("case", ["none", "unused", "different", "revoked", "unknown", "twice", "ok"])
+def test_reserved_binding(flow, case):
+    ledger = new_ledger()
+    body = retry(flow) if case == "different" else flow.body
+    if case != "none":
+        ledger.reserve(body, NOW if case == "different" else START)
+        if case != "unused":
+            ledger.start(body, NOW if case == "different" else START)
+    if case == "revoked":
+        ledger.revoke(body["evidence_id"])
+    if case == "unknown":
+        ledger.uncertain(body["evidence_id"])
+
+    def bind():
+        return e.bind(flow.gh, flow.row, flow.raw, flow.profile, flow.expected, flow.keys[1], ledger=ledger, clock=lambda: NOW)
+
+    if case in ("twice", "ok"):
+        assert bind() == flow.receipt
+        if case == "ok":
+            return
+    with pytest.raises(e.jev.ReviewError, match="reservation"):
+        bind()
+
+
+def test_concurrent_reservation(flow, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    db = tmp_path / "ledger"
+    new_ledger(db).db.close()
+    barrier = Barrier(2)
+
+    def reserve(body):
+        ledger = e.Ledger(sqlite3.connect(db))
+        barrier.wait(timeout=5)
+        try:
+            ledger.reserve(body, NOW)
+            return True
+        except sqlite3.IntegrityError:
+            return False
+        finally:
+            ledger.db.close()
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(reserve, [flow.body, retry(flow)])) == [False, True]
+
+
+def test_review_id_unique(flow):
+    other = deepcopy(flow.body)
+    other["target"]["number"] += 1
+    other.pop("evidence_id")
+    other["evidence_id"] = e.digest(other)
+    flow.ledger.reserve(other, START)
+    flow.ledger.start(other, START)
+    link = dict(flow.link, evidence_id=other["evidence_id"], target=other["target"])
+    with pytest.raises(sqlite3.IntegrityError):
+        flow.ledger.finalize(other, link, flow.keys[1])
+
+
+@pytest.mark.parametrize("case", ["other", "same", "failure", "running", "missing", "tampered",
+                                  "other_attempt", "other_job", "other_repo", "other_base",
+                                  "other_failure", "other_running"])
+def test_newer_run(flow, case):
+    item = dict(flow.run, id=23, run_number=22, display_title="PR #191", created_at=(START + timedelta(seconds=1)).isoformat())
+    item["run_started_at"] = item["created_at"]
+    item["updated_at"] = NOW.isoformat()
+    job = dict(flow.job, run_id=23, id=24, started_at=item["created_at"], completed_at=NOW.isoformat())
+    if case in ("failure", "other_failure"):
+        item["conclusion"] = "failure"
+    if case in ("running", "other_running"):
+        item["status"] = "in_progress"
+    inventory = next(v for k, v in flow.api.items() if k.startswith("actions/workflows/"))
+    inventory.update(total_count=2, workflow_runs=[flow.run, item])
+    flow.api["actions/runs/23/attempts/2/jobs?per_page=100"] = dict(total_count=1, jobs=[job])
+    other = deepcopy(flow.body)
+    if case not in ("same", "failure", "running", "missing"):
+        other["target"].update(number=191, head_sha="f" * 40)
+    other["origin"].update(run_id=23, run_number=22, job_id=24)
+    if case == "other_attempt":
+        other["origin"]["attempt"] = 1
+    if case == "other_job":
+        other["origin"]["job_id"] = 45
+    if case == "other_repo":
+        other["target"]["repository_id"] = 42
+    if case == "other_base":
+        other["target"]["base_sha"] = MERGE
+    other.update(evaluated_at=item["created_at"], issued_at=item["created_at"],
+                 expires_at=(START + timedelta(seconds=1) + e.TTL).isoformat())
+    other.pop("evidence_id")
+    other["evidence_id"] = e.digest(other)
+    key = flow.keys[1] if case == "tampered" else flow.keys[0]
+    raw = e.seal("evaluation", other, key)
+    if case != "missing":
+        flow.archive = lambda rid, attempt: {(23, 2): raw}[rid, attempt]
+    assert flow.verify()["correspondence"] == ("matched" if case == "other" else "unknown")
+
+
+def test_reservation_checked_before_collection(flow):
+    ledger = new_ledger()
+    flow.gh.get.reset_mock()
+    with pytest.raises(e.jev.ReviewError, match="reservation"):
+        e.bind(flow.gh, flow.row, flow.raw, flow.profile, flow.expected, flow.keys[1], ledger=ledger, clock=lambda: NOW)
+    flow.gh.get.assert_not_called()
+
+
+def test_rollback_on_signing_error(flow, tmp_path):
+    ledger = new_ledger()
+    ledger.reserve(flow.body, START)
+    ledger.start(flow.body, START)
+    with pytest.raises(e.jev.ReviewError):
+        ledger.finalize(flow.body, flow.link, tmp_path / "missing")
+    assert ledger.pending(flow.body, NOW) == START.timestamp()
+    with pytest.raises(sqlite3.IntegrityError):
+        ledger.reserve(retry(flow), NOW)
+
+
+def test_missing_ledger(flow):
+    flow.ledger = e.Ledger(sqlite3.connect(":memory:"))
+    flow.reject()
+
+
+def test_legacy_ledger_rejected():
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE receipts (operation TEXT PRIMARY KEY)")
+    with pytest.raises(e.jev.ReviewError):
+        e.Ledger(db).initialize()
+
+
+def test_read_only_audit(flow):
+    flow.ledger.db.execute("PRAGMA query_only=ON")
+    assert flow.verify()["correspondence"] == flow.verify()["correspondence"] == "matched"
+
+
+def test_policy_after_evaluation(flow):
+    flow.inventory["prs"].append(triage.evidence(191, triage.PIP, flow.blobs[BASE], flow.blobs[HEAD], flow.blobs[BASE]))
+    flow.reject()
+
+
+def test_body_cannot_supply_inventory(flow, monkeypatch):
+    flow.row["inventory"] = deepcopy(flow.inventory)
+    flow.row.update(origin="collector", complete=True, freshness="fresh", checks={"inventory": True})
+    monkeypatch.setattr(e.t, "collect", Mock(side_effect=e.jev.AcquisitionError("offline")))
+    with pytest.raises(e.jev.AcquisitionError):
+        e.snapshot(flow.gh, flow.row)
+
+
+def test_replay_used_id_after_failure(flow):
+    ledger = new_ledger()
+    ledger.reserve(flow.body, START)
+    ledger.start(flow.body, START)
+    ledger.confirmed_failure(flow.body["evidence_id"])
+    with pytest.raises(sqlite3.IntegrityError):
+        ledger.reserve(flow.body, NOW)
+
+
+def test_expiry_during_binding(flow):
+    ledger = new_ledger()
+    ledger.reserve(flow.body, START)
+    ledger.start(flow.body, START)
+    times = iter([NOW, START + e.TTL])
+    with pytest.raises(e.jev.ReviewError, match="chronology"):
+        e.bind(flow.gh, flow.row, flow.raw, flow.profile, flow.expected, flow.keys[1],
+               ledger=ledger, clock=lambda: next(times))
+
+
+def test_reissue_after_unused_expiry(flow, monkeypatch):
+    flow.ledger = new_ledger()
+    flow.ledger.reserve(flow.body, START)
+    later = START + e.TTL
+    monkeypatch.setattr(e.ev.policy, "utcnow", lambda: later)
+    flow.inventory["acquisition"]["started_at"] = later.isoformat()
+    finish = later + timedelta(seconds=1)
+    inventory = next(v for k, v in flow.api.items() if k.startswith("actions/workflows/"))
+    flow.run = dict(flow.run, id=23, run_number=22, created_at=later.isoformat(),
+                    run_started_at=later.isoformat(), updated_at=finish.isoformat())
+    inventory["workflow_runs"].append(flow.run)
+    inventory["total_count"] = 2
+    job = dict(flow.job, id=24, run_id=23, started_at=later.isoformat(), completed_at=finish.isoformat())
+    flow.api["actions/runs/23/attempts/2/jobs?per_page=100"] = dict(total_count=1, jobs=[job])
+    origin = dict(ORIGIN, run_number=22, run_id=23, job_id=24)
+    flow.raw = e.issue(flow.gh, flow.row, flow.profile, flow.expected, origin, flow.keys[0], "dummy", lambda: later)
+    fresh = e.prepare(flow.gh, flow.row, flow.raw, flow.profile, flow.expected, flow.ledger, lambda: finish)
+    flow.ledger.start(fresh, finish)
+    flow.review.update(id=30, submitted_at=(later + timedelta(seconds=2)).isoformat())
+    now = later + timedelta(seconds=3)
+    flow.receipt = e.bind(flow.gh, flow.row, flow.raw, flow.profile, flow.expected, flow.keys[1],
+                          ledger=flow.ledger, clock=lambda: now)
+    assert flow.verify(now)["correspondence"] == "matched"

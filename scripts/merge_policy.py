@@ -161,9 +161,14 @@ def utcnow():
 
 def collect():
     token = os.getenv("GH_TOKEN") or os.getenv("GITHUB_TOKEN", "")
-    snapshot = triage.collect(triage.ReadOnlyGitHub(triage.REPOSITORY, token, allow_anonymous=True))
+    return collect_inventory(triage.ReadOnlyGitHub(triage.REPOSITORY, token, allow_anonymous=True))[0]
+
+
+def collect_inventory(gh):
+    """Return the recomputed decision and the exact source manifests, never an imported verdict."""
+    snapshot = triage.collect(gh)
     snapshot["acquisition"]["reconciled_at"] = utcnow().isoformat()
-    return _evaluate(snapshot, utcnow(), "collector")
+    return _evaluate(snapshot, utcnow(), "collector"), snapshot["prs"]
 
 
 def replay(snapshot, now, kind="snapshot"):

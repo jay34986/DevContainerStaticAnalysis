@@ -16,7 +16,7 @@ from .trusted_ci import positive
 
 ci, t = ev.ci, ev.t
 CONFIG = "2a28f3e7bdc32b3c37c48c2194ab5ecc8e09be5c910318470844777d2748fc11"
-WORKFLOW = ".github/workflows/DependabotJevReview.yml"
+WORKFLOW = ".github/workflows/JevEvidence.yml"
 TTL = timedelta(minutes=10)
 LIMIT = 16384
 
@@ -102,8 +102,25 @@ class FixedInputs:
         return text
 
 
+def candidate(gh, number):
+    report, records = ev.policy.collect_inventory(gh)
+    require(report["complete"] is True and report["freshness"] == "fresh"
+            and report["origin"] == "collector" and report["acquisition"]["replayed"] is False, "inventory")
+    row, = (r for r in report["prs"] if r["number"] == positive(number))
+    raw, = (r for r in records if r["pr"]["number"] == number)
+    require(row["candidate_status"] == "candidate", "candidate_policy")
+    return row, raw["texts"]
+
+
 def snapshot(gh, row):
-    require(row["candidate_status"] == "candidate" and gh.repository == t.REPOSITORY, "scope")
+    require(gh.repository == t.REPOSITORY, "scope")
+    if type(row) is int:
+        row, texts = candidate(gh, row)
+    else:
+        actual, texts = candidate(gh, row["number"])
+        require(row["candidate_status"] == "candidate" and actual["triage"]["pr"] == row["triage"]["pr"],
+                "candidate_changed")
+        row = actual
     develop = t.branch_head(gh)
     target = ev.subject(row, develop, ev.current(gh, row, develop))
     pr = gh.get(f'pulls/{target["number"]}')
@@ -117,6 +134,10 @@ def snapshot(gh, row):
     paths = set(fixed.manifests)
     require(not reasons and len(paths) == len(state["files"])
             and paths == {f["filename"] for f in row["triage"]["files"]}, "precheck")
+    for path in paths:
+        for role, commit in (("develop", develop), ("head", target["head_sha"])):
+            require(fixed.manifests[path][commit] == hashlib.sha256(texts[path][role].encode()).hexdigest(),
+                    "policy_manifest")
     tree = ci.merge_target(gh, target, paths)
     payload = jev.choice_payload(state)
     return payload, dict(target=target, tree_sha=tree, manifests=fixed.manifests, input_sha256=digest(payload),
@@ -129,10 +150,11 @@ class PolicyMismatch(jev.ReviewError):
 
 
 def evaluation(inputs, response, options, profile, origin, evaluated, issued):
-    require(set(origin) == {"workflow_id", "actor_id", "event", "run_id", "run_number", "attempt", "job_id"}
+    require(set(origin) == {"workflow_sha", "workflow_id", "actor_id", "event", "run_id", "run_number", "attempt", "job_id"}
             and origin["workflow_id"] == profile.workflow_id and origin["actor_id"] == profile.actor_id
+            and origin["workflow_sha"] == inputs["code_sha"]
             and origin["event"] == "workflow_dispatch", "origin")
-    for key in origin.keys() - {"event"}:
+    for key in origin.keys() - {"event", "workflow_sha"}:
         positive(origin[key])
     options.validate()
     if type(options) is not jev.ReviewOptions or options != profile.approved():
@@ -156,6 +178,7 @@ def issue(gh, row, profile, options, origin, private_key, api_key, clock=ev.poli
     require(type(options) is jev.ReviewOptions and api_key and options == profile.approved(), "configuration")
     options.validate()
     payload, inputs = snapshot(gh, row)
+    require(origin["workflow_sha"] == inputs["code_sha"], "checkout")
     started = clock()
     response = jev.request_json(jev.JEV_URL, api_key, payload)
     require(snapshot(gh, row)[1] == inputs, "changed")
@@ -165,7 +188,7 @@ def issue(gh, row, profile, options, origin, private_key, api_key, clock=ev.poli
     return seal("evaluation", body, private_key)
 
 
-def observe_run(gh, target, profile, start, issued, now):
+def observe_run(gh, target, profile, start, issued, now, claimed, archive):
     code = target["base_sha"]
     runs = ci.run_inventory(gh, {"head_sha": code}, workflow_id=profile.workflow_id, event="workflow_dispatch")
     for item in runs:
@@ -173,17 +196,42 @@ def observe_run(gh, target, profile, start, issued, now):
                 and item["event"] == "workflow_dispatch" and item["head_sha"] == code
                 and item["head_branch"] == "develop" and positive(item["repository"]["id"]) == ci.REPO_ID,
                 "workflow")
-    run = ci.newest_completed(runs)
+    # A newer run can be excluded only by its own signed, attempt-specific evaluation.
+    relevant = []
+    for item in runs:
+        if item["run_number"] <= positive(claimed["run_number"]):
+            relevant.append(item)
+            continue
+        require(archive is not None, "unattributed_run")
+        raw = archive(item["id"], positive(item["run_attempt"]))
+        other = open_signed(raw, "evaluation", profile.evaluation_key)
+        subject = other["target"]
+        require(type(other["schema_version"]) is int and other["schema_version"] == 1
+                and other["evidence_id"] == digest({k: v for k, v in other.items() if k != "evidence_id"})
+                and t.sha(subject["head_sha"]) and t.sha(subject["merge_sha"])
+                and timestamp(other["evaluated_at"]) <= timestamp(other["issued_at"]) < timestamp(other["expires_at"])
+                and other["purpose"] == "jev-approval" and other["workflow"] == WORKFLOW
+                and other["profile_sha256"] == digest(asdict(profile))
+                and subject["repository"] == t.REPOSITORY and positive(subject["repository_id"]) == ci.REPO_ID
+                and subject["base_sha"] == subject["develop_sha"] == other["code_sha"] == code
+                and positive(subject["number"]) != target["number"], "newer_or_ambiguous")
+        observed = completed_origin(gh, ci.newest_completed([item]), profile, code,
+                                    timestamp(other["evaluated_at"]), timestamp(other["issued_at"]), now)
+        require(encode(observed) == encode(other["origin"]), "other_origin")
+    return completed_origin(gh, ci.newest_completed(relevant), profile, code, start, issued, now)
+
+
+def completed_origin(gh, run, profile, code, start, issued, now):
     rid, attempt = positive(run["id"]), positive(run["run_attempt"])
     require(positive(run["actor"]["id"]) == positive(run["triggering_actor"]["id"]) == profile.actor_id, "issuer")
     data = gh.get(f"actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100")
     job, = data["jobs"]
-    require(positive(data["total_count"]) == 1 and job["name"] == "Dependabot Jev Review"
+    require(positive(data["total_count"]) == 1 and job["name"] == "Issue Jev evidence"
             and positive(job["run_id"]) == rid and positive(job["run_attempt"]) == attempt
             and job["head_sha"] == code and job["status"] == "completed" and job["conclusion"] == "success", "job")
     require(timestamp(run["run_started_at"]) <= timestamp(job["started_at"]) <= start <= issued
             <= timestamp(job["completed_at"]) <= timestamp(run["updated_at"]) <= now, "execution_time")
-    return dict(workflow_id=profile.workflow_id, actor_id=profile.actor_id, event=run["event"], run_id=rid,
+    return dict(workflow_sha=code, workflow_id=profile.workflow_id, actor_id=profile.actor_id, event=run["event"], run_id=rid,
                 run_number=run["run_number"], attempt=attempt, job_id=positive(job["id"]))
 
 
@@ -198,7 +246,7 @@ def binding(body, review, profile, recorded, created=None):
     """created must be the direct POST response in the isolated automatic approver."""
     options = profile.approved()
     approval.match_jev(body["target"], review, dict(body, review_id=review["review_id"]),
-                       options=options, model=profile.response_model)
+                       options=options, model=profile.response_model, workflow=WORKFLOW)
     require(timestamp(body["issued_at"]) < timestamp(review["submitted_at"]) <= recorded
             < timestamp(body["expires_at"]), "chronology")
     require((created is not None) == options.enabled, "approval_mode")
@@ -212,53 +260,133 @@ def binding(body, review, profile, recorded, created=None):
                 recorded_at=recorded.isoformat(), approval_executed=options.enabled)
 
 
-def bind(gh, row, raw, profile, expected, private_key, now, created=None):
+def prepare(gh, row, raw, profile, expected, ledger, clock=ev.policy.utcnow, *, archive=None):
+    """Coordinator entry point after successful job completion. Does not start an approval."""
     profile.approved()
     body = open_signed(raw, "evaluation", profile.evaluation_key)
-    check_evaluation(gh, row, body, profile, expected, now)
+    check_evaluation(gh, row, body, profile, expected, clock(), archive)
+    ledger.reserve(body, clock())
+    return body
+
+
+def bind(gh, row, raw, profile, expected, private_key, created=None, *, ledger, archive=None,
+         clock=ev.policy.utcnow):
+    """Return a signed binding only after the pending reservation commits exactly once."""
+    profile.approved()
+    body = open_signed(raw, "evaluation", profile.evaluation_key)
+    now = clock()
+    ledger.pending(body, now)
+    check_evaluation(gh, row, body, profile, expected, now, archive)
     review = review_for(gh, body["target"], profile, now)
-    return seal("binding", binding(body, review, profile, now, created), private_key)
+    recorded = clock()
+    require(now <= recorded, "clock")
+    link = binding(body, review, profile, recorded, created)
+    return ledger.finalize(body, link, private_key)
 
 
 def operation(body):
-    # A retry or a second evaluation of the same subject cannot reserve it again.
-    return digest(dict(target=body["target"], purpose=body["purpose"]))
+    # A regenerated test merge or changed profile must not unlock an uncertain POST.
+    target = body["target"]
+    return digest([body["purpose"], target["repository_id"], target["number"], target["head_sha"], target["base_sha"]])
 
 
 class Ledger:
-    """Single protected SQLite store. No implicit creation in verification."""
+    """One protected writer. Never recreate missing state from a verification request."""
 
     def __init__(self, connection):
         self.db = connection
 
     def initialize(self):
-        self.db.execute("CREATE TABLE receipts (operation TEXT PRIMARY KEY, evidence TEXT UNIQUE, "
-                        "binding TEXT UNIQUE, review INTEGER UNIQUE, state TEXT NOT NULL)")
+        require(not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone(), "existing_ledger")
+        self.db.executescript("""
+            BEGIN IMMEDIATE;
+            CREATE TABLE operations (id TEXT PRIMARY KEY);
+            CREATE TABLE attempts (
+                evidence TEXT PRIMARY KEY, operation TEXT NOT NULL REFERENCES operations(id),
+                issued REAL NOT NULL, expires REAL NOT NULL, started REAL,
+                state TEXT NOT NULL CHECK(state IN
+                    ('unused','pending','unknown','bound','failed','expired','cancelled')),
+                revoked INTEGER NOT NULL DEFAULT 0,
+                binding TEXT UNIQUE, review INTEGER UNIQUE
+            );
+            CREATE UNIQUE INDEX one_active ON attempts(operation)
+                WHERE state IN ('unused','pending','unknown','bound');
+            COMMIT;
+        """)
 
-    def reserve(self, body):
+    def reserve(self, body, now):
+        op = operation(body)
+        require(body["evidence_id"] == digest({k: v for k, v in body.items() if k != "evidence_id"}), "evidence_id")
+        start = timestamp(body["evaluated_at"])
+        issued, expires = timestamp(body["issued_at"]), timestamp(body["expires_at"])
+        require(start <= issued <= now < expires == start + TTL and body["auto_candidate"] is True,
+                "unusable_evaluation")
         with self.db:
-            self.db.execute("INSERT INTO receipts (operation,evidence,state) VALUES (?,?,'pending')",
-                            (operation(body), body["evidence_id"]))
+            self.db.execute("INSERT OR IGNORE INTO operations VALUES (?)", (op,))
+            self.db.execute("UPDATE attempts SET state='expired' WHERE operation=? AND state='unused' AND expires<=?",
+                            (op, now.timestamp()))
+            self.db.execute("INSERT INTO attempts(evidence,operation,issued,expires,state) VALUES (?,?,?,?,'unused')",
+                            (body["evidence_id"], op, issued.timestamp(), expires.timestamp()))
 
-    def finish(self, link):
+    def start(self, body, now):
+        """Commit before permitting a POST or inviting a human to approve."""
         with self.db:
-            result = self.db.execute("UPDATE receipts SET state='bound', binding=?, review=? "
-                                     "WHERE evidence=? AND state='pending'",
-                                     (digest(link), positive(link["review"]["review_id"]), link["evidence_id"]))
-            require(result.rowcount == 1, "reservation")
+            result = self.db.execute("""
+                UPDATE attempts SET state='pending', started=?
+                WHERE operation=? AND evidence=? AND state='unused' AND revoked=0 AND issued<=? AND expires>?
+            """, (now.timestamp(), operation(body), body["evidence_id"], now.timestamp(), now.timestamp()))
+            require(result.rowcount == 1, "not_unused")
+
+    def pending(self, body, now):
+        row = self.db.execute("""
+            SELECT started FROM attempts WHERE operation=? AND evidence=? AND state='pending'
+                AND revoked=0 AND started<=? AND expires>?
+        """, (operation(body), body["evidence_id"], now.timestamp(), now.timestamp())).fetchone()
+        require(row is not None, "reservation")
+        return row[0]
+
+    def finalize(self, body, link, private_key):
+        recorded = timestamp(link["recorded_at"])
+        require(encode(body["target"]) == encode(link["target"]), "binding_target")
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            result = self.db.execute("""
+                UPDATE attempts SET state='bound', binding=?, review=?
+                WHERE operation=? AND evidence=? AND state='pending' AND revoked=0 AND started<=? AND expires>?
+            """, (digest(link), positive(link["review"]["review_id"]), operation(body), link["evidence_id"],
+                  timestamp(link["review"]["submitted_at"]).timestamp(), recorded.timestamp()))
+            require(result.rowcount == 1 and link["evidence_id"] == body["evidence_id"], "reservation")
+            signed = seal("binding", link, private_key)
+        return signed
+
+    def uncertain(self, evidence_id):
+        with self.db:
+            result = self.db.execute("UPDATE attempts SET state='unknown' WHERE evidence=? AND state='pending'",
+                                     (evidence_id,))
+            require(result.rowcount == 1, "not_pending")
+
+    def confirmed_failure(self, evidence_id):
+        """Coordinator only, with definitive non-execution/failure. Never use for a timeout."""
+        with self.db:
+            result = self.db.execute("UPDATE attempts SET state='failed' WHERE evidence=? AND state='pending'",
+                                     (evidence_id,))
+            require(result.rowcount == 1, "not_pending")
 
     def revoke(self, evidence_id):
         with self.db:
-            result = self.db.execute("UPDATE receipts SET state='revoked' WHERE evidence=?", (evidence_id,))
+            result = self.db.execute("""
+                UPDATE attempts SET revoked=1, state=CASE WHEN state='unused' THEN 'cancelled' ELSE state END
+                WHERE evidence=? AND revoked=0
+            """, (evidence_id,))
             require(result.rowcount == 1, "unknown_evidence")
 
     def current(self, body, link):
-        row = self.db.execute("SELECT state,binding,review FROM receipts WHERE operation=? AND evidence=?",
+        row = self.db.execute("SELECT state,binding,review FROM attempts WHERE operation=? AND evidence=? AND revoked=0",
                               (operation(body), body["evidence_id"])).fetchone()
         require(row == ("bound", digest(link), link["review"]["review_id"]), "inactive")
 
 
-def check_evaluation(gh, row, body, profile, expected, now):
+def check_evaluation(gh, row, body, profile, expected, now, archive=None):
     _, inputs = snapshot(gh, row)
     if encode(inputs["target"]) != encode(body["target"]) or inputs["input_sha256"] != body["input_sha256"]:
         raise ev.SubjectChanged("changed")
@@ -267,12 +395,12 @@ def check_evaluation(gh, row, body, profile, expected, now):
         raise ci.ExpiredRun("expired")
     if encode(body["options"]) != encode(asdict(expected)):
         raise PolicyMismatch("effective_settings")
-    origin = observe_run(gh, inputs["target"], profile, start, issued, now)
+    origin = observe_run(gh, inputs["target"], profile, start, issued, now, body["origin"], archive)
     rebuilt = evaluation(inputs, body["response"], expected, profile, origin, start, issued)
     require(encode(body) == encode(rebuilt), "inconsistent_evaluation")
 
 
-def verify(gh, row, profile, expected, raw, receipt, ledger, clock=ev.policy.utcnow):
+def verify(gh, row, profile, expected, raw, receipt, ledger, clock=ev.policy.utcnow, *, archive=None):
     """Read only. Signature checks do not attest the runner or enable a gate."""
     evaluation_state, review_state = ev.diagnostic(), ev.diagnostic()
     result = dict(jev=evaluation_state, review=review_state, correspondence="unknown",
@@ -299,7 +427,7 @@ def verify(gh, row, profile, expected, raw, receipt, ledger, clock=ev.policy.utc
             raise ci.MissingEvidence("evaluation")
         body = open_signed(raw, "evaluation", profile.evaluation_key)
         state.update(acquisition="collected", details={"signature": "valid"})
-        check_evaluation(gh, row, body, profile, expected, now)
+        check_evaluation(gh, row, body, profile, expected, now, archive)
         state.update(structure="valid", freshness="current")
         state["details"]["auto_candidate"] = body["auto_candidate"]
         if not body["auto_candidate"]:
@@ -314,12 +442,12 @@ def verify(gh, row, profile, expected, raw, receipt, ledger, clock=ev.policy.utc
                 and encode(link["review"]) == encode(review) and link["approval_executed"] is expected.enabled,
                 "review_binding")
         approval.match_jev(target, review, dict(body, review_id=link["review"]["review_id"]),
-                           options=expected, model=profile.response_model)
+                           options=expected, model=profile.response_model, workflow=WORKFLOW)
         require(timestamp(body["issued_at"]) < timestamp(review["submitted_at"])
                 <= timestamp(link["recorded_at"]) <= now, "review_time")
         ledger.current(body, link)
         state = evaluation_state
-        check_evaluation(gh, row, body, profile, expected, clock())
+        check_evaluation(gh, row, body, profile, expected, clock(), archive)
         state = review_state
         if (review_for(gh, target, profile, clock()) != review
                 or ev.current(gh, row, develop) != target["merge_sha"]):

@@ -51,14 +51,14 @@ def inspect_actor(gh, target, now, actor_id, kind, login):
     return dict(result, review="current_head", permission=permission["permission"])
 
 
-def match_jev(target, review, evaluation, *, options, model):
+def match_jev(target, review, evaluation, *, options, model, workflow=".github/workflows/DependabotJevReview.yml"):
     """Proposed owner + Jev receipt format. Structural only, no live issuer yet."""
     require(review["review"] == "current_head" and positive(evaluation["review_id"]) == review["review_id"]
             and review["commit_id"] == target["head_sha"] and evaluation["target"] == target
             and all(type(evaluation["target"][k]) is type(v) for k, v in target.items()), "receipt_binding")
     digest = hashlib.sha256((ROOT / "config/jev-review.json").read_bytes()).hexdigest()
     require(evaluation["config_sha256"] == digest and evaluation["code_sha"] == target["base_sha"]
-            and evaluation["workflow"] == ".github/workflows/DependabotJevReview.yml", "jev_source")
+            and evaluation["workflow"] == workflow, "jev_source")
     require(evaluation["precheck"] is True and evaluation["guardrails"] is True
             and evaluation["auto_candidate"] is True, "jev_checks")
     require(isinstance(options, jev.ReviewOptions) and isinstance(model, str) and model.strip(),
