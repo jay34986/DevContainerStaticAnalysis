@@ -96,6 +96,7 @@ jobs:
           grype db status -o json > evidence/db.json
           find "$HOME/.cache/grype/db" -name vulnerability.db -exec sha256sum {} \; > evidence/db.sha256
           test -s evidence/db.sha256
+          cat evidence/{db.json,db.sha256,acquired.txt,syft.txt,grype.txt}
 
       - name: Generate SBOM (CycloneDX format)
         working-directory: ${{ runner.temp }}

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -36,7 +37,6 @@ def builder(arch, root):
     name = os.environ["BUILDER"]
     info = run("docker", "buildx", "inspect", name, "--bootstrap")
     print(info)
-    import re
     nodes = re.findall(r"^Name:\s+(\S+)", info, re.M)
     require(nodes == [name, name + "0"] and re.findall(r"^Endpoint:\s+(\S+)", info, re.M)
             in (["default"], ["unix:///var/run/docker.sock"]) and "docker-container" in info, "builder")
@@ -75,6 +75,23 @@ def image(arch, root):
         check_elf(bytes.fromhex(header), arch)
         binaries[tool] = [path, header]
     rpms = run(*cmd, "rpm", "-qa", "--qf", "%{NAME} %{VERSION}-%{RELEASE} %{ARCH}\\n")
+    inventory = run(*cmd, "python3.14", "-c", """
+import json, locale
+from pathlib import Path
+locale.setlocale(locale.LC_ALL, "en_US.UTF-8")
+packages = {}
+for base in ("/opt/node", "/usr/local/lib", "/root/.local/share/pipx", "/usr/lib", "/usr/lib64"):
+    for path in Path(base).rglob("*"):
+        if path.name == "package.json" and "node_modules" in path.parts:
+            if path.parent.parent.name != "node_modules" and not path.parent.parent.name.startswith("@"):
+                continue
+            pkg = json.loads(path.read_text())
+            packages[str(path)] = [pkg.get("name"), pkg.get("version")]
+        elif path.name.endswith((".dist-info", ".node", ".so")):
+            packages[str(path)] = path.name
+print(json.dumps(packages))
+""")
+    save(root / "inventory.json", json.loads(inventory))
     data.update(platform=platform, image=inspect["Id"], size=inspect["Size"], ref=ref,
                 binaries=binaries, rpms=sorted(rpms.splitlines()), container=ARCHES[arch][1])
     if os.getenv("BENCHMARK") == "true":
@@ -84,8 +101,10 @@ def image(arch, root):
                             "--platform", platform, "--load", "-t", "dev-container:warm",
                             "-f", ".devcontainer/Dockerfile", "."], stderr=log, check=True)
         data.update(warm_seconds=time.monotonic() - start, cache=run("docker", "buildx", "du", "--builder", data["builder"]))
-        print((root / "warm.log").read_text())
-    print(data)
+        log = (root / "warm.log").read_text()
+        print(log)
+        require(re.search(r"(?m)^#\d+ CACHED$", log), "no local cache hit")
+    print(json.dumps({k: v for k, v in data.items() if k != "rpms"}))
     save(root / "native.json", data)
 
 
@@ -95,14 +114,16 @@ def report(arch, root):
     sha = run("git", "-C", env["GITHUB_WORKSPACE"], "rev-parse", "HEAD")
     require(sha == env["GITHUB_SHA"], sha)
     evidence = root / "evidence"
-    for file in ("native.json", "warm.log"):
+    for file in ("native.json", "warm.log", "inventory.json"):
         if (root / file).exists():
             (root / file).replace(evidence / file)
+    require((evidence / "inventory.json").is_file(), "missing inventory")
     paths = [root / f for f in ("sbom.json", "grype.json", "grype.sarif")] + list(evidence.iterdir())
     hashes = {}
     for path in paths:
         require(path.stat().st_size, path.name)
         hashes[str(path.relative_to(root))] = hashlib.sha256(path.read_bytes()).hexdigest()
+    print("SHA256", hashes)
     save(evidence / "metadata.json", dict(arch=arch, checkout_sha=sha, merge_sha=sha if pr else None,
          head_sha=pr.get("head", {}).get("sha", sha), base_sha=pr.get("base", {}).get("sha"), pr=pr.get("number"),
          tree=run("git", "-C", env["GITHUB_WORKSPACE"], "rev-parse", "HEAD^{tree}"),
