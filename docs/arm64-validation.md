@@ -102,7 +102,7 @@ Critical 10、High 301、Medium 151、Low 18、Unknown 10、全 490 が fixed（
 - Go stdlib 1.26.1 の CVE-2026-27143、1.26.1/1.26.2 の CVE-2026-78663、
   GO-2026-6612、GO-2026-6604 は組み込み元の Go ツールと修正版を追跡する。
 - npm tar 7.5.11/7.5.15 の GHSA-23hp-3jrh-7fpw は 7.5.19、
-  bootstrap の uv 0.11.16 の GHSA-hq85-5cpj-mr62 は 0.13.4 が候補。
+  pipx の uv 0.11.16 の GHSA-hq85-5cpj-mr62 は 0.13.4 が候補。
 - High の例は Node.js 24.15.0 系 RPM の ALAS2023-2026-3330。24.22.1 系を調査する。
 
 ### キャッシュと障害調査
@@ -150,3 +150,33 @@ scope、成果物名、権限、test_builder がホスト省略、test_binary �
 test_compare が別 CPU、SARIF 検算漏れ、別 DB を検出。
 test_image は当初コンテナの別エラーが platform 省略を隠したため単独不一致に修正し再検出。
 必須 matrix 集約は未実装で変異対象外。
+
+## 再検証と差分の調査
+
+[run 48972749008](https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48972749008)
+は d37136498c81e3087f9a92d177397178aaa393eb、tree 7b8e981d7b22f6a318b4956c3e55e780688d5e8f。
+両方 33 件合格。amd64 / arm64 の順に job 150627090402 / 150627090632、
+artifact 16615674834 / 16615423813、比較 16615982941。ZIP と内部 digest を照合した。
+前述の v6.1.10 配布物を使用し、今回は展開後も両側で
+ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df が一致。
+
+- SBOM は 14974 / 14975 件。ファイル以外の種類・名前・版の多重集合で arm64 のみ
+  cross-toolchain-base 74ubuntu1 がある。ShellCheck の ELF note から Syft が検出した
+  Ubuntu 配布物の情報で、追加 RPM や固有の Grype match はない。#212 で配布元を追跡する。
+- npm 461、PyPI 53 コンポーネントずつ。inventory の .so 以外の 510 エントリは一致。
+  cfn-lint 配下の pydantic_core、regex、rpds、PyYAML 等は ABI 名が異なる。
+- 共通 468 組、片側のみ 0、重大度・修正情報差 0。ID・名前・版・パスでは 493 組。
+  Go 1.26.1 は actionlint、1.26.2 は ghalint。tar は OS npm と /opt/node の npm に同梱。
+  High のうち Go stdlib はそれぞれ 68、58 マッチ、tar は各 20 マッチ。
+- ジョブ待ち（run 作成から開始）3 / 5 秒、ジョブ 235 / 290 秒、比較 8 秒。
+  作成から比較完了 306 秒、合計 533 runner 秒。イメージは 1124780149 / 1229465112 bytes。
+
+初回からこの run までの 3 回は検証スクリプトが異なる。同一 Dockerfile、依存固定値での
+参考値として、比較だけが停止した 2 回目も成功した個別ビルドの時間に含めた。
+各回の cold と warm は同一 SHA。単位は秒、中央値（最小〜最大）。
+
+|項目|amd64|arm64|
+|---|---:|---:|
+|cold|102（87〜130）|113（96〜117）|
+|warm|1.76（1.33〜2.14）|1.88（1.16〜1.92）|
+|job|254（235〜297）|273（238〜290）|
