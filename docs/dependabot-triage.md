@@ -35,9 +35,16 @@ python -m scripts.dependabot_triage --json --snapshot-out /tmp/dependabot-snapsh
 python -m scripts.dependabot_triage --snapshot-in /tmp/dependabot-snapshot.json --json
 ```
 
-`--snapshot-out` は新規ファイルを作ります。スナップショットには取得した manifest が入るので、
-非公開リポジトリのファイルと同じアクセス制限で管理してください。再現には同じスナップショット、
-分類器、`config/jev-review.json` を使います。オフライン再生の取得情報には `replayed: true` が付きます。
+`--snapshot-out` は権限を所有者の読み書きに限定した新規ファイルを作ります。GitHub の認証情報は収集データに
+含めず、設定済みのトークン文字列が出力データ内に見つかった場合はエクスポートを拒否します。
+スナップショットには manifest の生データが入ります。そこに含まれる任意の秘密や変換された値の検出・除去は
+保証できないため、元ファイルと同じアクセス制限で管理してください。
+
+同じスナップショット、分類器、`config/jev-review.json` で結果を再生できます。再生時はスキーマ、対象リポジトリ、
+PR の属性と SHA、ファイル一覧・manifest の対応、同じ SHA とパスの内容、Action タグの形式を検証します。
+`--repo` を指定した場合はそのリポジトリとの一致も検証します。不正な入力は終了コード 2 で拒否し、処理候補を返しません。
+スナップショットの構造検証で確認できるのは内部整合性です。API 応答の真正性と現在の鮮度は、信頼済みの経路で改めて
+確認してください。オフライン再生の取得情報には `replayed: true` が付きます。
 
 ## 根拠と信頼境界
 
@@ -68,6 +75,7 @@ python -m scripts.dependabot_triage --snapshot-in /tmp/dependabot-snapshot.json 
 | `acquisition` | 取得元、取得日時、オフライン再生の有無 |
 | `complete`、`errors` | 一覧、取得エラー、全件分類に必要なデータの有無 |
 | `prs[].pr`、`comparison` | PR 番号・状態・日時・リポジトリ・ブランチ・マージ可否と head、base、merge-base、develop の SHA |
+| `mergeability` | GitHub の報告値、報告の PR base/head SHA、取得した develop との照合結果 |
 | `files`、`other_changes` | 変更ファイルと、依存更新で説明できない差分の有無 |
 | `dependencies[]` | 依存の位置と名前、更新元・更新先・develop の ref、バージョンと、その根拠・不確実性 |
 | `application`、`relationship`、`related_prs` | 適用状況、PR 間の関係、比較 SHA・根拠つき関連 PR |
@@ -79,14 +87,20 @@ python -m scripts.dependabot_triage --snapshot-in /tmp/dependabot-snapshot.json 
 
 個々の適用状況は `unapplied`、`same_applied`、`newer_applied`、`inconsistent`、`unknown` です。
 PR 全体では、全変更が適用済みなら `applied`、適用済みと未適用等が混在すれば `partially_applied` です。
-ほかに `unapplied`、`inconsistent`、`unknown` があります。取得や再確認に失敗した場合、取得済みデータ
-からの暫定結果は `observed_application` に残します。
+ほかに `unapplied`、`inconsistent`、`unknown` があります。部分適用は人間確認とし、適用済みの依存の
+ファイル・名前・PR の対象版・develop の版・一致またはより新しい版の根拠を記録します。取得や再確認に失敗した
+場合、取得済みデータからの暫定結果は `observed_application` に残します。
+
+`mergeability.reported` は取得した PR の base/head に対応します。base SHA と固定 develop SHA が異なる場合、
+`develop_status` は `base_mismatch` となり人間確認へ回ります。SHA が一致する場合に限り、GitHub の報告に
+応じて `mergeable`、`not_mergeable`、`unknown` と記録します。この判定は更新種別と適用状況から独立しています。
 
 PR 間の比較は、エコシステム、manifest、位置、名前、更新元、更新先、現在の develop と追加変更を確認します。
-全変更が一致すれば `duplicate`、一つ以上の順序付けされた更新がより新しく、残りもカバーすれば
-`successor_candidate` です。Draft、競合、別の base SHA でのみ得られたマージ可否、追加変更、未対応の
-比較、展開先の PR にのみある変更は完全な関係を保留します。依存単位の根拠は `relations` に保存します。
-部分一致は `partial_overlap`、参照箇所は同じでも完全な関係を裏付けられない場合は `overlap`、
+両 PR の全変更が一致すれば `duplicate`、一つ以上の順序付けされた更新がより新しく、残りもカバーすれば
+`successor_candidate` です。いずれかの PR に Draft、競合、古い base、追加変更、Major・0.x・重要ファイル
+など人間確認の理由がある場合は、PR 全体の判定を保留し、どちらに理由があるかを出力します。
+依存単位の一致や新しい更新先は `relations` に残ります。片方にしか含まれない依存があれば双方とも
+`partial_overlap`、参照箇所は同じでも完全な関係を裏付けられない場合は `overlap`、
 関係がなければ `none`、一覧が不完全なら `unknown` です。
 
 リスクは `further_evaluation`、`human_review`、`unknown` です。追加評価候補は Jev のファイル許可
@@ -121,8 +135,8 @@ GitHub の一覧と詳細、変更ファイル、固定コミットの Git オ�
 | #174 | `50073765cd4c` | setuptools 82.0.1 → 83.0.0 | major | 未適用・bootstrap |
 | #184 | `bee34910baaa` | markdownlint-cli2 0.22.1 → 0.23.2 | minor、0.x | 未適用・人間確認 |
 | #185 | `d0a3e9dc344f` | npm 11.16.0 → 12.0.2 | major | 未適用・パッケージ管理 |
-| #189 | `d82a33fefc9c` | secretlint 13.0.2 → 13.0.5 | patch | 未適用・追加評価候補 |
-| #190 | `1fd8215364ed` | SecretLint preset 13.0.2 → 13.0.5 | patch | 未適用・追加評価候補 |
+| #189 | `d82a33fefc9c` | secretlint 13.0.2 → 13.0.5 | patch | 未適用・人間確認 |
+| #190 | `1fd8215364ed` | SecretLint preset 13.0.2 → 13.0.5 | patch | 未適用・人間確認 |
 | #191 | `e652bdddae42` | Amazon Linux のイメージタグ | 順序非対応 | builder と最終ステージで未適用・Docker |
 
 Issue #145 と #173 は両方とも `DockerImageScan.yml` の `build-and-scan` / `Upload Grype report` の
@@ -136,8 +150,11 @@ JevReviewTests の v7.0.1 は別の参照です。#189 と #190 は別パッケ�
 Issue #191 は builder と最終ステージの両方で `2023.11.20260526.0-minimal` から
 `2023.12.20260909.0-minimal` に更新します。develop の両ステージに旧タグが残っています。
 
-全体は未適用13件、参照箇所の不整合2件、適用済み・部分適用0件です。推奨対応は追加評価2件、
-人間確認13件、整理候補・判定不能0件でした。完全重複と完全な後継候補は0件です。
+全体は未適用13件、参照箇所の不整合2件、適用済み・部分適用0件です。完全重複と完全な後継候補は0件です。
+2026-12-12 のレビュー対応で同じ証拠を再生した結果、#189 と #190 は追加評価候補から人間確認へ変わりました。
+GitHub がマージ可能と報告した base SHA は両方とも `23b929d2d91f0a1733899a83673fbd4317f9a470` で、
+固定した develop SHA と異なります。新しい推奨対応は人間確認15件、追加評価・整理候補・判定不能0件です。
+同日に GitHub コネクタで15件の一覧・head・base と develop SHA が前回と同じであることを確認しました。
 
 ## 活動停滞の調査
 
@@ -168,4 +185,5 @@ Recent update jobs → View logs** で各 manifest の実行結果を確認し�
 [PR Validation](pr-validation.md) の Docker-free ジョブが分類器・設定・テストをオフラインで検証します。
 CI は GitHub API、Jev、書き込みトークンを必要としません。
 Issue #207 へは部分重複、タイトルと manifest の相違、0.x、重要ファイル、情報欠損、古い SHA の負の対照と、
-CodeQL の移動、checkout の参照箇所の違いを還元します。
+CodeQL の移動、checkout の参照箇所の違いを還元します。レビュー対応では部分適用、古い base の
+マージ可否、外部スナップショットの矛盾、双方向の部分一致、高リスクの後継候補を追加しました。

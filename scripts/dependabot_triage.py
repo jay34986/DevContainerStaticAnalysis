@@ -22,6 +22,11 @@ else:
     from jev_review import ReadOnlyGitHub, ReviewError, dependency_changes, json_object, review_file_allowed
 
 SCHEMA = 1
+REPO_NAME = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+TAG_NAME = r"v[0-9][A-Za-z0-9.+-]{0,63}"
+TEXT_ROLES = ("origin", "head", "develop")
+MANIFEST_STATUSES = {"added", "modified", "removed"}
+APPLIED = {"same_applied", "newer_applied"}
 BASE = "develop"
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "jay34986/DevContainerStaticAnalysis"
@@ -71,18 +76,50 @@ def eligible(pr: dict, repository: str) -> bool:
 
 def pr_identity(pr: dict) -> dict:
     fields = {key: pr[key] for key in PR_FIELDS}
-    require(type(fields["number"]) is int and fields["number"] > 0, "Invalid PR number")
-    require(type(fields["changed_files"]) is int and fields["changed_files"] > 0, "Invalid PR file count")
-    require(type(fields["draft"]) is bool, "Missing PR draft status")
-    require(fields["mergeable"] is None or type(fields["mergeable"]) is bool, "Invalid mergeability")
-    for field in ("html_url", "created_at", "updated_at"):
-        require(isinstance(fields[field], str) and bool(fields[field]), "Missing PR identification field")
     for side in ("base", "head"):
-        ref = pr[side]["ref"]
-        require(isinstance(ref, str) and bool(ref), "Missing PR branch")
-        fields[side] = {"sha": sha(pr[side]["sha"]), "ref": ref, "repo": pr[side]["repo"]["full_name"]}
+        fields[side] = {"sha": pr[side]["sha"], "ref": pr[side]["ref"], "repo": pr[side]["repo"]["full_name"]}
     fields["author"] = pr["user"]["login"]
+    validate_pr(fields, fields["base"]["repo"])
     return fields
+
+
+def valid_repository(value: object) -> bool:
+    return (isinstance(value, str) and bool(re.fullmatch(REPO_NAME, value))
+            and all(part not in {".", ".."} for part in value.split("/")))
+
+
+def validate_pr(pr: dict, repository: str) -> None:
+    require(isinstance(pr, dict) and set(pr) == {*PR_FIELDS, "author", "base", "head"}, "Invalid PR metadata")
+    require(type(pr["number"]) is int and pr["number"] > 0, "Invalid PR number")
+    require(type(pr["changed_files"]) is int and pr["changed_files"] > 0, "Invalid PR file count")
+    require(type(pr["draft"]) is bool, "Missing PR draft status")
+    require(pr["mergeable"] is None or type(pr["mergeable"]) is bool, "Invalid mergeability")
+    require(pr["author"] == "dependabot[bot]" and pr["state"] == "open", "PR is outside Dependabot scope")
+    require(isinstance(pr["html_url"], str) and
+            pr["html_url"].casefold() == f"https://github.com/{repository}/pull/{pr['number']}".casefold(),
+            "PR URL does not match its repository and number")
+    dates = [timestamp(pr[field]) for field in ("created_at", "updated_at")]
+    require(dates[0] <= dates[1], "PR update predates creation")
+    for side in ("base", "head"):
+        ref = pr[side]
+        require(isinstance(ref, dict) and set(ref) == {"sha", "repo", "ref"}, "Invalid PR ref")
+        require(valid_repository(ref["repo"]) and ref["repo"].casefold() == repository.casefold(),
+                "PR is outside the snapshot repository")
+        require(relative_path(ref["ref"]), "Invalid PR branch")
+        sha(ref["sha"])
+    require(pr["base"]["ref"] == BASE, "PR targets a different base branch")
+
+
+def timestamp(value: object) -> datetime:
+    require(isinstance(value, str) and "T" in value, "Invalid timestamp")
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        raise ReviewError("Invalid timestamp") from None
+    require(parsed.tzinfo is not None, "Timestamp requires a timezone")
+    return parsed
 
 
 def listing(gh: ReadOnlyGitHub) -> dict[int, dict]:
@@ -111,13 +148,25 @@ def changed_files(raw: list, count: int) -> dict[str, dict]:
     require(isinstance(raw, list) and 0 < len(raw) == count, "Incomplete changed-file list")
     result = {}
     for entry in raw:
+        require(isinstance(entry, dict) and {"filename", "status"} <= entry.keys(),
+                "Invalid changed-file entry")
         name, status = entry["filename"], entry["status"]
         previous = entry.get("previous_filename")
         require(relative_path(name) and name not in result and
+                isinstance(status, str) and
                 status in {"added", "removed", "modified", "renamed", "copied", "changed", "unchanged"} and
-                (previous is None or relative_path(previous)), "Invalid or repeated changed file")
+                (relative_path(previous) and previous != name if status in {"renamed", "copied"} else previous is None),
+                "Invalid or repeated changed file")
         result[name] = {"filename": name, "status": status, "previous_filename": previous}
     return result
+
+
+def manifest_change(file: dict) -> bool:
+    return manifests.ecosystem(file["filename"]) is not None and file["status"] in MANIFEST_STATUSES
+
+
+def manifest_absent(role: str, status: str) -> bool:
+    return (role, status) in {("origin", "added"), ("head", "removed")}
 
 
 def resolve_tag(gh: ReadOnlyGitHub, repo: str, tag: str) -> str:
@@ -146,7 +195,7 @@ def action_tags(gh: ReadOnlyGitHub, texts: dict, tags: dict) -> None:
         if before.get(location) == after.get(location):
             continue
         for ref in (before.get(location), after.get(location), current.get(location)):
-            if not ref or not ref.comment or not re.fullmatch(r"v[0-9][A-Za-z0-9.+-]{0,63}", ref.comment):
+            if not ref or not ref.comment or not re.fullmatch(TAG_NAME, ref.comment):
                 continue
             repo = "/".join(location[-1].split("/")[:2])
             key = f"{repo}@{ref.comment}"
@@ -201,7 +250,7 @@ def collect_pr(gh: ReadOnlyGitHub, listed: dict, develop: str, cache: dict, tree
         require(changed_files(compare["files"], count) == files, "PR file list and fixed comparison differ")
         for path, change in sorted(files.items()):
             kind = manifests.ecosystem(path)
-            if kind is None or change["status"] not in {"modified", "added", "removed"}:
+            if not manifest_change(change):
                 continue
             texts = row["texts"][path] = {}
             for role, commit in (("origin", origin), ("head", head), ("develop", develop)):
@@ -211,8 +260,8 @@ def collect_pr(gh: ReadOnlyGitHub, listed: dict, develop: str, cache: dict, tree
                         cache[key] = fixed_manifest(gh, path, commit, trees)
                     value = cache[key]
                     if role != "develop":
-                        absent = (role, change["status"]) in {("origin", "added"), ("head", "removed")}
-                        require((value is None) == absent, "Manifest presence and file status differ")
+                        require((value is None) == manifest_absent(role, change["status"]),
+                                "Manifest presence and file status differ")
                     texts[role] = value
                 except DATA_ERRORS as exc:
                     row["errors"].append(f"{role} manifest {path}: {reason(exc)}")
@@ -309,14 +358,30 @@ def dependency(kind: str, path: str, location: tuple, docs: list, tags: dict, cu
 
 
 def coverage(statuses: list[str], extra: bool) -> str:
-    applied = {"same_applied", "newer_applied"}
-    if statuses and all(status in applied for status in statuses) and not extra:
+    if statuses and all(status in APPLIED for status in statuses) and not extra:
         return "applied"
-    if any(status in applied for status in statuses):
+    if any(status in APPLIED for status in statuses):
         return "partially_applied"
     if "unknown" in statuses or extra or not statuses:
         return "unknown"
     return "inconsistent" if "inconsistent" in statuses else "unapplied"
+
+
+def merge_assessment(pr: dict, develop: str | None) -> tuple[dict, list[str]]:
+    base, head, reported = pr["base"]["sha"], pr["head"]["sha"], pr["mergeable"]
+    reasons = []
+    if base != develop:
+        status = "base_mismatch"
+        reasons.append("Mergeability is not bound to the captured develop SHA")
+    elif reported is None:
+        status = "unknown"
+    else:
+        status = "mergeable" if reported else "not_mergeable"
+    if reported is None:
+        reasons.append("GitHub mergeability is unknown at the PR base SHA")
+    elif reported is False:
+        reasons.append("GitHub reports the PR is not mergeable at its base SHA")
+    return {"reported": reported, "base_sha": base, "head_sha": head, "develop_status": status}, reasons
 
 
 def analyze(row: dict, develop: str | None, tags: dict, policy: dict, global_errors: list) -> dict:
@@ -328,7 +393,7 @@ def analyze(row: dict, develop: str | None, tags: dict, policy: dict, global_err
         if not review_file_allowed(path, policy) or status != "modified" or file["previous_filename"]:
             reasons.add(f"Human review file: {path}")
         kind = manifests.ecosystem(path)
-        if kind is None or status not in {"modified", "added", "removed"} or file["previous_filename"]:
+        if not manifest_change(file):
             extra = True
             reasons.add(f"Unsupported file change: {path}")
             continue
@@ -371,20 +436,27 @@ def analyze(row: dict, develop: str | None, tags: dict, policy: dict, global_err
                         errors.append(f"Action release metadata {dep['name']}: {errors_for_tag['error']}")
     if pr["draft"]:
         reasons.add("Draft PR")
-    if pr["mergeable"] is not True:
-        reasons.add("PR mergeability unavailable or negative")
+    mergeability, merge_reasons = merge_assessment(pr, develop)
+    reasons.update(merge_reasons)
     if not updates:
         reasons.add("No identified dependency updates")
     if any(dep["application"] in {"unknown", "inconsistent"} for dep in updates):
         reasons.add("Current dependency state requires confirmation")
     application_state = "unknown" if errors else coverage([dep["application"] for dep in updates], extra)
+    if application_state == "partially_applied":
+        for dep in updates:
+            if dep["application"] in APPLIED:
+                current = dep["develop"]["ref"] if dep["develop"] else "(absent)"
+                target = dep["after"]["ref"] if dep["after"] else "(absent)"
+                reasons.add(f"Partially applied: {dep['file']} {dep['name']} "
+                            f"({dep['application']}, develop {current}, PR target {target})")
     if errors:
         for dep in updates:
             dep["observed_application"] = dep["application"]
             dep["application"] = "unknown"
     secret_lint = SECRET_LINT.intersection(dep["name"] for dep in updates if dep["ecosystem"] == "npm")
     return {
-        "pr": pr,
+        "pr": pr, "mergeability": mergeability,
         "comparison": {"origin_sha": row.get("origin_sha"), "reason": "merge_base_of_pr_base_and_head",
                        "head_sha": pr["head"]["sha"], "base_sha": pr["base"]["sha"], "develop_sha": develop},
         "files": row["files"], "dependencies": updates, "other_changes": extra,
@@ -449,19 +521,18 @@ def relate(results: list[dict], complete: bool) -> None:
                     matches.append(kind)
             if not matches:
                 continue
+            partial = len(matches) != len(deps) or len(matches) != len(peer["dependencies"])
             blockers = []
-            if peer["pr"]["draft"] or peer["pr"]["mergeable"] is not True:
-                blockers.append("Peer is draft, conflicting or mergeability unknown")
-            if peer["comparison"]["base_sha"] != peer["comparison"]["develop_sha"] and peer["pr"]["mergeable"] is True:
-                blockers.append("Peer mergeability is not bound to the captured develop SHA")
-            if result["other_changes"] or peer["other_changes"]:
-                blockers.append("Additional changes require review")
-            if len(matches) != len(deps) or len(matches) != len(peer["dependencies"]):
-                blockers.append("Only some dependency changes match")
+            if partial:
+                blockers.append("Only some dependency changes match across the two PRs")
             if "overlap" in matches:
                 blockers.append("Some changes lack a comparable update path on develop")
-            if blockers:
-                relation_type = "partial_overlap" if len(matches) != len(deps) else "overlap"
+            for label, row in (("Current PR", result), ("Peer PR", peer)):
+                blockers.extend(f"{label}: {reason}" for reason in row["risk_reasons"])
+            if partial:
+                relation_type = "partial_overlap"
+            elif blockers:
+                relation_type = "overlap"
             else:
                 relation_type = "successor_candidate" if "successor_candidate" in matches else "duplicate"
             result["related_prs"].append({
@@ -474,30 +545,104 @@ def relate(results: list[dict], complete: bool) -> None:
         ) if k in kinds), "none")
 
 
-def classify(snapshot: dict, policy: dict) -> dict:
-    """Classify data produced by a trusted collector. I/O is performed by the caller."""
-    require(snapshot.get("schema_version") == SCHEMA and snapshot["base_branch"] == BASE,
-            "Unsupported snapshot schema or branch")
-    errors = list(snapshot["errors"])
-    develop = snapshot.get("develop_sha")
+def diagnostics(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) and item.strip() for item in value)
+
+
+def validate_tags(tags: object) -> None:
+    require(isinstance(tags, dict), "Invalid Action tag map")
+    for key, evidence in tags.items():
+        require(isinstance(key, str), "Invalid Action tag key")
+        repo, sep, tag = key.partition("@")
+        require(bool(sep) and valid_repository(repo) and bool(re.fullmatch(TAG_NAME, tag)),
+                "Invalid Action tag key")
+        require(isinstance(evidence, dict) and set(evidence) in ({"sha"}, {"error"}),
+                "Invalid Action tag evidence")
+        if "sha" in evidence:
+            sha(evidence["sha"])
+        else:
+            require(diagnostics([evidence["error"]]), "Invalid Action tag error")
+
+
+def validate_row(row: dict, repository: str, develop: str, pinned: dict) -> int:
+    require(isinstance(row, dict) and {"pr", "files", "texts", "errors"} <= row.keys()
+            and row.keys() <= {"pr", "files", "texts", "errors", "origin_sha"}, "Invalid snapshot PR entry")
+    pr = row["pr"]
+    validate_pr(pr, repository)
+    errors, texts, raw = row["errors"], row["texts"], row["files"]
+    require(diagnostics(errors) and isinstance(texts, dict) and isinstance(raw, list), "Invalid PR evidence")
+    origin = sha(row["origin_sha"]) if "origin_sha" in row else None
+    head = pr["head"]["sha"]
+    if not errors:
+        require(origin is not None and origin != head and pr["base"]["sha"] != head, "Invalid PR comparison commits")
+        require(pr["changed_files"] < COMPARE_FILE_LIMIT, "Fixed comparison file limit reached")
+    files = changed_files(raw, pr["changed_files"]) if raw or not errors else {}
+    require(all(entry.keys() <= {"filename", "status", "previous_filename"} for entry in raw),
+            "Unexpected changed-file field")
+    expected = {path for path, file in files.items() if manifest_change(file)}
+    require(texts.keys() <= expected and (bool(errors) or texts.keys() == expected),
+            "Manifest paths do not match changed files")
+    commits = {"origin": origin, "head": head, "develop": develop}
+    for path, roles in texts.items():
+        require(isinstance(roles, dict) and roles.keys() <= commits.keys() and
+                (bool(errors) or roles.keys() == commits.keys()), "Invalid or missing manifest role")
+        status = files[path]["status"]
+        for role, value in roles.items():
+            require(commits[role] is not None and (value is None or isinstance(value, str)),
+                    "Invalid fixed manifest evidence")
+            require(role == "develop" or (value is None) == manifest_absent(role, status),
+                    "Manifest presence and file status differ")
+            key = (commits[role], path)
+            require(pinned.setdefault(key, value) == value, "Conflicting manifest evidence at the same SHA and path")
+        if status == "modified" and {"origin", "head"} <= roles.keys():
+            require(roles["origin"] != roles["head"], "Modified manifest has identical contents")
+    return pr["number"]
+
+
+def validate_snapshot(snapshot: dict, expected_repository: str | None = None) -> None:
+    fields = {"schema_version", "repository", "base_branch", "acquisition", "errors", "prs", "action_tags"}
+    require(isinstance(snapshot, dict) and fields <= snapshot.keys() and snapshot.keys() <= fields | {"develop_sha"},
+            "Invalid snapshot fields")
+    require(type(snapshot["schema_version"]) is int and snapshot["schema_version"] == SCHEMA and
+            snapshot["base_branch"] == BASE, "Unsupported snapshot schema or branch")
+    repo, develop = snapshot["repository"], snapshot.get("develop_sha")
+    require(valid_repository(repo) and (expected_repository is None or
+            (valid_repository(expected_repository) and repo.casefold() == expected_repository.casefold())),
+            "Snapshot repository does not match the requested repository")
+    metadata = snapshot["acquisition"]
+    require(isinstance(metadata, dict) and set(metadata) in (
+        {"source", "started_at"}, {"source", "started_at", "reconciled_at"},
+    ) and isinstance(metadata["source"], str) and bool(re.fullmatch(r"[a-z][a-z0-9_]*", metadata["source"])),
+        "Invalid acquisition metadata")
+    started = timestamp(metadata["started_at"])
+    if "reconciled_at" in metadata:
+        require(timestamp(metadata["reconciled_at"]) >= started, "Invalid acquisition time range")
+    errors, rows = snapshot["errors"], snapshot["prs"]
+    require(diagnostics(errors) and isinstance(rows, list) and len(rows) <= PR_LIMIT, "Invalid snapshot inventory")
     if develop is not None:
         sha(develop)
     else:
-        require(bool(errors), "Missing develop SHA")
+        require(bool(errors) and not rows, "Missing develop SHA")
+    validate_tags(snapshot["action_tags"])
+    pinned = {}
+    numbers = [validate_row(row, repo, develop, pinned) for row in rows]
+    require(len(set(numbers)) == len(numbers), "Repeated PR in snapshot")
+
+
+def classify(snapshot: dict, policy: dict, *, expected_repository: str | None = None) -> dict:
+    """Validate evidence and classify it without network or filesystem access."""
+    validate_snapshot(snapshot, expected_repository)
+    errors = snapshot["errors"]
+    develop = snapshot.get("develop_sha")
     rows = sorted(snapshot["prs"], key=lambda row: row["pr"]["number"])
-    require(len({row["pr"]["number"] for row in rows}) == len(rows), "Repeated PR in snapshot")
-    for row in rows:
-        if not row["errors"]:
-            sha(row["origin_sha"])
-            changed_files(row["files"], row["pr"]["changed_files"])
-        for side in ("head", "base"):
-            sha(row["pr"][side]["sha"])
     results = [analyze(row, develop, snapshot["action_tags"], policy, errors) for row in rows]
     complete = not errors and all(result["complete"] for result in results)
     relate(results, complete)
     for result in results:
         if not complete:
             step = "verify_evidence"
+        elif result["application"] == "partially_applied":
+            step = "human_review"
         elif result["application"] == "applied" or result["relationship"] in {"duplicate", "successor_candidate"}:
             step = "review_cleanup_candidate"
         else:
@@ -508,29 +653,39 @@ def classify(snapshot: dict, policy: dict) -> dict:
             "action_tags": snapshot["action_tags"], "prs": results}
 
 
+def unique_snapshot_keys(pairs: list[tuple[str, object]]) -> dict:
+    result = dict(pairs)
+    require(len(result) == len(pairs), "Duplicate snapshot JSON key")
+    return result
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", default=REPOSITORY)
+    parser.add_argument("--repo", help=f"Repository for live collection (default: {REPOSITORY}) or replay validation")
     parser.add_argument("--snapshot-in", type=Path)
     parser.add_argument("--snapshot-out", type=Path)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     if args.snapshot_in and args.snapshot_out:
         parser.error("--snapshot-out is for live collection")
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN", "")
+    tokens = [value for name in ("GH_TOKEN", "GITHUB_TOKEN") if (value := os.environ.get(name))]
+    token = tokens[0] if tokens else ""
     try:
         if args.snapshot_in:
             with args.snapshot_in.open("rb") as source:
                 raw = source.read(SNAPSHOT_LIMIT + 1)
             require(len(raw) <= SNAPSHOT_LIMIT, "Snapshot exceeds size limit")
-            snapshot = json_object(json.loads(raw))
+            snapshot = json_object(json.loads(raw, object_pairs_hook=unique_snapshot_keys))
         else:
-            snapshot = collect(ReadOnlyGitHub(args.repo, token, allow_anonymous=True))
-        report = classify(snapshot, json.loads((ROOT / "config/jev-review.json").read_text(encoding="utf-8")))
+            snapshot = collect(ReadOnlyGitHub(args.repo or REPOSITORY, token, allow_anonymous=True))
+        report = classify(snapshot, json.loads((ROOT / "config/jev-review.json").read_text(encoding="utf-8")),
+                          expected_repository=args.repo)
         report["acquisition"] = {**snapshot["acquisition"], "replayed": bool(args.snapshot_in)}
         if args.snapshot_out:
             raw = json.dumps(snapshot, ensure_ascii=True, sort_keys=True)
             require(len(raw) <= SNAPSHOT_LIMIT, "Snapshot exceeds size limit")
+            require(not any(json.dumps(secret)[1:-1] in raw for secret in tokens),
+                    "Snapshot contains a configured GitHub credential")
             descriptor = os.open(args.snapshot_out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(descriptor, "w", encoding="utf-8") as target:
                 target.write(raw + "\n")
@@ -550,12 +705,17 @@ def main() -> int:
                     lines.append(f"  #{rel['pr']} {rel['kind']} ({'; '.join(rel['reasons'])})")
                 lines.extend(f"  {item}" for item in row["uncertainty"] + row["risk_reasons"])
             output = "\n".join(json.dumps(line, ensure_ascii=False)[1:-1] for line in lines)
-        if token:
-            output = output.replace(token, "[REDACTED]")
+        for secret in tokens:
+            output = output.replace(json.dumps(secret, ensure_ascii=args.json)[1:-1], "[REDACTED]")
         print(output if args.json else output.replace("\x1b", "\\x1b"))
         return 0 if report["complete"] else 2
     except CLI_ERRORS as exc:
-        print(reason(exc), file=sys.stderr)
+        message = reason(exc)
+        if args.json:
+            print(json.dumps({"schema_version": SCHEMA, "complete": False, "errors": [message],
+                              "prs": [], "acquisition": {"replayed": bool(args.snapshot_in)}}))
+        else:
+            print(message, file=sys.stderr)
         return 2
 
 

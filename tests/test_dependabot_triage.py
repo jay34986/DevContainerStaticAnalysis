@@ -4,6 +4,7 @@ import base64
 import copy
 import hashlib
 import json
+import sys
 import urllib.error
 from pathlib import Path
 from unittest.mock import patch
@@ -48,12 +49,14 @@ def file(path, status="modified"):
     return {"filename": path, "status": status, "previous_filename": None}
 
 
-def evidence(number, path, old, new, current, **pr_fields):
+def evidence(number, path, old, new, current, *, origin=ORIGIN, **pr_fields):
     raw = raw_pr(number, **pr_fields)
     raw["base"]["sha"] = DEVELOP
+    if number != 1:
+        raw["head"]["sha"] = f"{number:040x}"
     return {
         "pr": triage.pr_identity(raw),
-        "origin_sha": ORIGIN, "files": [file(path)], "errors": [],
+        "origin_sha": origin, "files": [file(path)], "errors": [],
         "texts": {path: {"origin": old, "head": new, "develop": current}},
     }
 
@@ -63,11 +66,16 @@ def npm(number, before="1.0.0", after="1.0.1", latest="1.0.0", **pr_fields):
                     **pr_fields)
 
 
-def report(*rows, tags=None, errors=()):
-    return triage.classify({
+def snapshot(*rows, tags=None, errors=()):
+    return {
         "schema_version": 1, "base_branch": "develop", "repository": REPO, "develop_sha": DEVELOP,
+        "acquisition": {"source": "fixture", "started_at": "2026-12-11T00:00:00Z"},
         "errors": list(errors), "action_tags": tags or {}, "prs": list(rows),
-    }, POLICY)
+    }
+
+
+def report(*rows, tags=None, errors=()):
+    return triage.classify(snapshot(*rows, tags=tags, errors=errors), POLICY)
 
 
 def workflow(ref, job="lint", name="Run linter", version="v1.0.0"):
@@ -134,24 +142,114 @@ def test_complete_multi_dependency_duplicate():
     assert row["related_prs"][0]["matched_dependencies"] == 2
 
 
-def test_partial_duplicate_and_partial_application():
+@pytest.mark.parametrize("subset_number", [1, 2])
+def test_partial_duplicate_in_both_directions(subset_number):
+    old = package(secretlint="1.0.0", **{"markdownlint-cli2": "1.0.0"})
+    subset = package(secretlint="1.0.1", **{"markdownlint-cli2": "1.0.0"})
+    group = package(secretlint="1.0.1", **{"markdownlint-cli2": "1.0.1"})
+    rows = report(evidence(subset_number, NPM, old, subset, old),
+                  evidence(3 - subset_number, NPM, old, group, old))["prs"]
+    for row in rows:
+        assert row["relationship"] == "partial_overlap"
+        relation, = row["related_prs"]
+        assert relation["kind"] == "partial_overlap"
+        assert relation["pr"] == 3 - row["pr"]["number"]
+        assert relation["matched_dependencies"] == 1
+        assert row["next_step"] == "further_evaluation"
+
+
+@pytest.mark.parametrize(("latest", "expected", "application", "risk", "step"), [
+    (("1.0.1", "1.0.0"), ("same_applied", "unapplied"), "partially_applied", "human_review", "human_review"),
+    (("1.0.2", "1.0.0"), ("newer_applied", "unapplied"), "partially_applied", "human_review", "human_review"),
+    (("1.0.2", "1.0.1"), ("newer_applied", "same_applied"), "applied", "further_evaluation", "review_cleanup_candidate"),
+    (("1.0.0", "1.0.0"), ("unapplied", "unapplied"), "unapplied", "further_evaluation", "further_evaluation"),
+])
+def test_multi_dependency_application_controls_next_step(latest, expected, application, risk, step):
     old, new = (package(secretlint=v, **{"markdownlint-cli2": v}) for v in ("1.0.0", "1.0.1"))
-    row = report(evidence(1, NPM, old, new, old), npm(2))["prs"][0]
-    assert row["relationship"] == "partial_overlap"
-    assert row["related_prs"][0]["matched_dependencies"] == 1
-    assert row["next_step"] == "further_evaluation"
-    latest = package(secretlint="1.0.0", **{"markdownlint-cli2": "1.0.1"})
-    row = report(evidence(1, NPM, old, new, latest))["prs"][0]
-    assert row["application"] == "partially_applied"
-    assert row["next_step"] != "review_cleanup_candidate"
+    current = package(secretlint=latest[1], **{"markdownlint-cli2": latest[0]})
+    row, = report(evidence(1, NPM, old, new, current))["prs"]
+    dep, other = row["dependencies"]
+    assert (dep["application"], other["application"]) == expected
+    assert row["application"] == application
+    assert row["relationship"] == "none"
+    assert row["risk"] == risk
+    assert row["next_step"] == step
+    if application == "partially_applied":
+        assert dep["develop"]["ref"] == latest[0]
+        assert dep["after"]["ref"] == "1.0.1"
+        assert any("Partially applied:" in reason and expected[0] in reason and latest[0] in reason
+                   for reason in row["risk_reasons"])
 
 
-@pytest.mark.parametrize("changes", [{"draft": True}, {"mergeable": False}, {"mergeable": None}])
-def test_peer_state_prevents_cleanup(changes):
-    row = report(npm(1), npm(2, after="1.0.10", **changes))["prs"][0]
-    assert row["relationship"] == "overlap"
-    assert row["dependencies"][0]["relations"][0]["kind"] == "successor_candidate"
+@pytest.mark.parametrize(("base", "reported", "status", "risk"), [
+    (DEVELOP, True, "mergeable", "further_evaluation"),
+    (PR_BASE, True, "base_mismatch", "human_review"),
+    (DEVELOP, False, "not_mergeable", "human_review"),
+    (DEVELOP, None, "unknown", "human_review"),
+    (PR_BASE, False, "base_mismatch", "human_review"),
+    (PR_BASE, None, "base_mismatch", "human_review"),
+])
+def test_mergeability_is_bound_to_the_reported_base(base, reported, status, risk):
+    pr = npm(1, mergeable=reported)
+    pr["pr"]["base"]["sha"] = base
+    row, = report(pr)["prs"]
+    assert row["mergeability"] == {"reported": reported, "base_sha": base, "head_sha": HEAD, "develop_status": status}
     assert row["application"] == "unapplied"
+    assert row["dependencies"][0]["update_type"] == "patch"
+    assert row["risk"] == row["next_step"] == risk
+
+
+@pytest.mark.parametrize(("condition", "expected"), [
+    ("draft", "Draft PR"),
+    ("conflict", "not mergeable"),
+    ("unknown", "mergeability is unknown"),
+    ("old_base", "not bound"),
+    ("extra_file", "Human review file"),
+])
+def test_either_pr_state_prevents_full_duplicate(condition, expected):
+    good = npm(1)
+    other = npm(2)
+    if condition == "draft":
+        other["pr"]["draft"] = True
+    elif condition in {"conflict", "unknown"}:
+        other["pr"]["mergeable"] = None if condition == "unknown" else False
+    elif condition == "old_base":
+        other["pr"]["base"]["sha"] = PR_BASE
+    else:
+        other["pr"]["changed_files"] = 2
+        other["files"].append(file("config/jev-review.json"))
+    for label, row in zip(("Peer PR:", "Current PR:"), report(good, other)["prs"]):
+        relation, = row["related_prs"]
+        assert row["relationship"] == "overlap"
+        assert row["dependencies"][0]["relations"][0]["kind"] == "duplicate"
+        assert any(reason.startswith(label) and expected in reason for reason in relation["reasons"])
+        assert row["next_step"] != "review_cleanup_candidate"
+
+
+@pytest.mark.parametrize(("source", "early", "later", "reason"), [
+    ("1.0.0", "1.0.1", "2.0.0", "major"),
+    ("0.1.0", "0.1.1", "0.1.2", "0.x"),
+])
+def test_high_risk_newer_target_is_only_dependency_level_successor(source, early, later, reason):
+    older, newer = report(npm(1, source, early, source), npm(2, source, later, source))["prs"]
+    assert older["dependencies"][0]["relations"][0]["kind"] == "successor_candidate"
+    pair, = older["related_prs"]
+    assert pair["kind"] == "overlap"
+    assert any(text.startswith("Peer PR: ") and reason in text for text in pair["reasons"])
+    assert newer["relationship"] == "none"
+    assert all(row["next_step"] != "review_cleanup_candidate" for row in (older, newer))
+
+
+@pytest.mark.parametrize(("source", "target", "risk"), [
+    ("1.0.0", "2.0.0", "major"), ("0.1.0", "0.1.1", "0.x"),
+])
+def test_high_risk_duplicate_does_not_become_a_cleanup_candidate(source, target, risk):
+    for row in report(*(npm(i, source, target, source) for i in (1, 2)))["prs"]:
+        assert row["relationship"] == "overlap"
+        assert row["next_step"] == "human_review"
+        reasons = row["related_prs"][0]["reasons"]
+        assert any(reason.startswith("Current PR:") and risk in reason for reason in reasons)
+        assert any(reason.startswith("Peer PR:") and risk in reason for reason in reasons)
 
 
 def test_unrelated_source_manifest_or_dependency_section():
@@ -159,8 +257,10 @@ def test_unrelated_source_manifest_or_dependency_section():
     b = evidence(2, "elsewhere/package.json", package(secretlint="1.0.0"),
                  package(secretlint="1.0.1"), package(secretlint="1.0.0"))
     dev = lambda version: json.dumps({"devDependencies": {"secretlint": version}})
-    c = evidence(3, NPM, dev("1.0.0"), dev("1.0.1"), dev("1.0.0"))
-    d = npm(4, before="0.9.9")
+    develop = json.dumps({"dependencies": {"secretlint": "1.0.0"}, "devDependencies": {"secretlint": "1.0.0"}})
+    a["texts"][NPM]["develop"] = develop
+    c = evidence(3, NPM, dev("1.0.0"), dev("1.0.1"), develop, origin="5" * 40)
+    d = evidence(4, NPM, package(secretlint="0.9.9"), package(secretlint="1.0.1"), develop, origin="6" * 40)
     assert all(row["relationship"] == "none" for row in report(a, b, c, d)["prs"])
 
 
@@ -193,8 +293,8 @@ def test_action_comment_is_only_a_hint_without_matching_tag():
 
 def test_same_action_different_job_or_step_and_ambiguous_action_refs():
     old, new = workflow("a" * 40), workflow("b" * 40, version="v1.1.0")
-    alternate_job = evidence(2, ACTION, old.replace("lint:", "audit:"), new.replace("lint:", "audit:"), old)
-    alternate_step = evidence(3, ACTION, old.replace("Run linter", "Audit"), new.replace("Run linter", "Audit"), old)
+    alternate_job = evidence(2, ACTION, old.replace("lint:", "audit:"), new.replace("lint:", "audit:"), old, origin="5" * 40)
+    alternate_step = evidence(3, ACTION, old.replace("Run linter", "Audit"), new.replace("Run linter", "Audit"), old, origin="6" * 40)
     current = old + old[old.index("      - name"):]
     assert all(r["relationship"] == "none" for r in report(evidence(1, ACTION, old, new, old),
                                                           alternate_job, alternate_step)["prs"])
@@ -311,7 +411,8 @@ def test_live_snapshot_title_misleading_and_offline_replay():
     row, = result["prs"]
     assert row["dependencies"][0]["name"] == "secretlint"
     assert row["dependencies"][0]["after"]["version"] == "1.0.1"
-    assert row["risk"] == "further_evaluation"
+    assert row["risk"] == "human_review"
+    assert row["mergeability"]["develop_status"] == "base_mismatch"
     assert triage.classify(json.loads(json.dumps(snapshot)), POLICY) == result
     assert "TOKEN_SECRET" not in json.dumps((snapshot, result))
 
@@ -478,4 +579,155 @@ def test_old_peer_base_does_not_prove_mergeability():
     new["pr"]["base"]["sha"] = PR_BASE
     row = report(old, new)["prs"][0]
     assert row["relationship"] == "overlap"
-    assert "Peer mergeability is not bound" in row["related_prs"][0]["reasons"][0]
+    assert "Peer PR: Mergeability is not bound" in row["related_prs"][0]["reasons"][0]
+
+
+@pytest.mark.parametrize("changes", [{"draft": True}, {"mergeable": False}, {"mergeable": None}])
+def test_peer_state_prevents_successor_cleanup(changes):
+    earlier, later = report(npm(1), npm(2, after="1.0.10", **changes))["prs"]
+    assert earlier["relationship"] == "overlap"
+    assert earlier["dependencies"][0]["relations"][0]["kind"] == "successor_candidate"
+    assert earlier["application"] == "unapplied"
+    assert later["relationship"] == "none"
+    assert any(reason.startswith("Peer PR:") for reason in earlier["related_prs"][0]["reasons"])
+    assert all(row["next_step"] != "review_cleanup_candidate" for row in (earlier, later))
+
+
+@pytest.mark.parametrize(("path", "value", "error"), [
+    (("schema_version",), True, "schema"),
+    (("schema_version",), 1.0, "schema"),
+    (("schema_version",), 2, "schema"),
+    (("repository",), "../repo", "repository"),
+    (("repository",), "other/repo", "repository"),
+    (("base_branch",), "main", "branch"),
+    (("develop_sha",), None, "develop SHA"),
+    (("develop_sha",), "0" * 40, "SHA"),
+    (("prs", 0, "pr", "author"), "human", "scope"),
+    (("prs", 0, "pr", "state"), "closed", "scope"),
+    (("prs", 0, "pr", "head", "repo"), "other/fork", "repository"),
+    (("prs", 0, "pr", "base", "repo"), "other/fork", "repository"),
+    (("prs", 0, "pr", "base", "ref"), "main", "base branch"),
+    (("prs", 0, "pr", "number"), True, "number"),
+    (("prs", 0, "pr", "draft"), 0, "draft"),
+    (("prs", 0, "pr", "mergeable"), "true", "mergeability"),
+    (("prs", 0, "pr", "mergeable"), ..., "metadata"),
+    (("prs", 0, "pr", "changed_files"), 1.0, "file count"),
+    (("prs", 0, "pr", "changed_files"), 2, "changed-file list"),
+    (("prs", 0, "pr", "created_at"), "yesterday", "timestamp"),
+    (("prs", 0, "pr", "html_url"), "https://github.com/owner/repo/pull/2", "PR URL"),
+    (("prs", 0, "pr", "head", "sha"), "bad", "SHA"),
+    (("prs", 0, "pr", "base", "sha"), "bad", "SHA"),
+    (("prs", 0, "origin_sha"), "bad", "SHA"),
+    (("prs", 0, "origin_sha"), ..., "comparison"),
+    (("prs", 0, "origin_sha"), HEAD, "comparison"),
+    (("prs", 0, "files", 0, "filename"), "other/package.json", "Manifest paths"),
+    (("prs", 0, "files", 0, "status"), "renamed", "changed file"),
+    (("prs", 0, "files", 0, "status"), "added", "presence"),
+    (("prs", 0, "texts", NPM, "origin"), None, "presence"),
+    (("prs", 0, "texts", NPM, "head"), package(secretlint="1.0.0"), "identical contents"),
+    (("prs", 0, "texts", NPM, "develop"), ..., "manifest role"),
+    (("prs", 0, "texts", NPM, "base"), "", "manifest role"),
+    (("prs", 0, "texts", NPM, "head"), 1, "manifest evidence"),
+    (("prs", 0, "unexpected"), "value", "snapshot PR entry"),
+    (("errors",), "error", "inventory"),
+    (("acquisition", "replayed"), False, "acquisition metadata"),
+    (("action_tags",), {"example/linter@v1.0.1": {"sha": True}}, "SHA"),
+    (("action_tags",), {"example/linter@v1.0.1": {"sha": HEAD, "error": "x"}}, "tag evidence"),
+    (("action_tags",), {"example/linter@v1.0.1": {"unexpected": HEAD}}, "tag evidence"),
+    (("action_tags",), {"example/linter@v1.0.1": {"error": []}}, "tag error"),
+    (("action_tags",), {"../linter@v1.0.0": {"sha": HEAD}}, "tag key"),
+    (("action_tags",), {"example/linter@main": {"sha": HEAD}}, "tag key"),
+])
+def test_invalid_snapshot_is_rejected(path, value, error):
+    data = snapshot(npm(1))
+    parent = data
+    for part in path[:-1]:
+        parent = parent[part]
+    if value is ...:
+        del parent[path[-1]]
+    else:
+        parent[path[-1]] = value
+    with pytest.raises(jev.ReviewError, match=error):
+        triage.classify(data, POLICY)
+
+
+@pytest.mark.parametrize("role", ["origin", "head", "develop", "cross_role"])
+def test_conflicting_fixed_sha_evidence(role):
+    a, b = npm(1), npm(2)
+    if role == "head":
+        b["pr"]["head"]["sha"] = HEAD
+    if role == "cross_role":
+        b["origin_sha"] = HEAD
+    else:
+        b["texts"][NPM][role] = package(secretlint="0.1.0")
+    with pytest.raises(jev.ReviewError, match="Conflicting manifest evidence"):
+        report(a, b)
+
+
+def test_duplicate_pr_number_is_rejected():
+    with pytest.raises(jev.ReviewError, match="Repeated PR"):
+        report(npm(1), npm(1))
+
+
+def test_cli_replay_validates_and_preserves_acquisition(monkeypatch, tmp_path, capsys):
+    api = Api()
+    for pr in [*api.listed, *api.final]:
+        pr["base"]["sha"] = DEVELOP
+    original = api.get
+
+    def get(path):
+        if path.startswith("compare/"):
+            assert f"{DEVELOP}...{HEAD}" in path
+            return {"base_commit": {"sha": DEVELOP}, "merge_base_commit": {"sha": ORIGIN}, "files": api.fixed_files}
+        return original(path)
+
+    with patch.object(api, "get", side_effect=get):
+        data = triage.collect(api)
+    assert data["prs"][0]["errors"] == []
+    source = tmp_path / "capture.json"
+    source.write_text(json.dumps(data))
+    argv = ["dependabot_triage", "--snapshot-in", str(source), "--json"]
+    monkeypatch.setattr(sys, "argv", argv)
+    with patch.object(triage, "collect", side_effect=AssertionError("Replay must be offline")):
+        assert triage.main() == 0
+    actual = json.loads(capsys.readouterr().out)
+    assert actual["acquisition"] == {**data["acquisition"], "replayed": True}
+    assert actual["prs"][0]["next_step"] == "further_evaluation"
+
+    monkeypatch.setattr(sys, "argv", argv + ["--repo", "other/repo"])
+    assert triage.main() == 2
+    assert json.loads(capsys.readouterr().out)["prs"] == []
+    monkeypatch.setattr(sys, "argv", argv)
+    for malformed in (json.dumps(data).replace('"schema_version": 1', '"schema_version": true, "schema_version": 1'),
+                      json.dumps({**data, "schema_version": True})):
+        source.write_text(malformed)
+        assert triage.main() == 2
+        rejected = json.loads(capsys.readouterr().out)
+        assert rejected["complete"] is False
+        assert rejected["prs"] == []
+        assert rejected["acquisition"]["replayed"] is True
+
+
+@pytest.mark.parametrize("credential_inside", [None, "GH_TOKEN", "GITHUB_TOKEN"])
+def test_snapshot_export_protects_configured_credentials(credential_inside, monkeypatch, tmp_path, capsys):
+    tokens = {"GH_TOKEN": "ghp_PRIMARY_TEST_SECRET", "GITHUB_TOKEN": "ghp_SECONDARY_TEST_SECRET"}
+    for key, token in tokens.items():
+        monkeypatch.setenv(key, token)
+    record = npm(1)
+    if credential_inside:
+        text = json.loads(record["texts"][NPM]["head"])
+        text["private_data"] = tokens[credential_inside]
+        record["texts"][NPM]["head"] = json.dumps(text)
+    target = tmp_path / "capture.json"
+    monkeypatch.setattr(sys, "argv", ["dependabot_triage", "--snapshot-out", str(target), "--json"])
+    data = snapshot(record)
+    with patch.object(triage, "collect", return_value=data):
+        assert triage.main() == (2 if credential_inside else 0)
+    captured = capsys.readouterr()
+    assert not any(token in captured.out + captured.err for token in tokens.values())
+    if credential_inside:
+        assert not target.exists()
+        assert json.loads(captured.out)["complete"] is False
+    else:
+        assert target.stat().st_mode & 0o777 == 0o600
+        assert json.loads(target.read_text()) == data
