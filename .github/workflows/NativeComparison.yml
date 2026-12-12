@@ -1,0 +1,44 @@
+---
+name: Native DevContainer comparison
+on:  # yamllint disable-line rule:truthy
+  workflow_dispatch:
+  push:
+    branches: [native-validation/**]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [amd64, arm64]
+    uses: ./.github/workflows/DockerImageScan.yml
+    with:
+      architecture: ${{ matrix.architecture }}
+      benchmark: true
+
+  compare:
+    permissions:
+      contents: read
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: "false"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: devcontainer-security-*
+          path: ${{ runner.temp }}/reports
+      - run: python3 scripts/compare_native.py "$RUNNER_TEMP/reports" > comparison.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-comparison
+          path: comparison.json
+          overwrite: true
+          if-no-files-found: error
