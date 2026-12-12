@@ -35,6 +35,52 @@ validate_record は型・期待値・時刻の照合のみ。外部 JSON から�
 historical_jobs は過去の jobs 配列と固定 run ID の対応のみを再生し unverified を返す。
 source、verifier、replayed、ID、ハッシュ、pass の自己申告で実取得へ昇格できない。
 
+## 完了状態と診断の読み方
+
+ルートの complete は #215 の一覧取得・分類・候補評価時の鮮度に関する値を引き継ぐ。
+CLI は complete=true なら 0、不完全または致命的エラーなら 1。後続診断が失敗しても 0 になり得る。
+候補なしも 0 になり得るため、終了コードからマージ可否や証拠の有無を推定しない。
+各 PR の gates.trusted_ci と gates.approval に次のフィールドを追加する。旧出力の欠落は未確認とする。
+
+| 項目 | 判定対象 |
+| --- | --- |
+| acquisition | collected は照合対象の取得完了、failed は API 障害、incomplete は途中停止 |
+| structure | valid は観測した CI または所有者承認の整合、missing は必須項目・記録なし、invalid は不整合 |
+| authenticity | unverified は発行元と検証環境を独立に認証できない状態 |
+| freshness | current は観測時に対象不変かつ期限内、changed は対象変化、expired は期限切れ、unverified は未確認 |
+| status | 各ゲートの結論。実取得では現在 unknown に留める |
+
+対象外は各欄 not_evaluated。個別の未実施検証にも not_evaluated を使う。
+例としてレビューが空なら collected / missing、API 通信失敗なら failed / not_evaluated、
+必要キーがなく途中停止したら incomplete / missing、対応関係の矛盾なら incomplete / invalid となる。
+構造が valid でも対象の変更や失効は別に記録する。複数の異常は uncertainty も確認する。
+各時刻はその観測時のものなので利用時にも expires_at と対象を再照合する。
+
+approval の構造は GitHub 所有者レビュー分のみ。Jev は別欄 jev.acquisition=unavailable。
+CI の成果物も details.archive_observation で分離する。ジョブの構造検証後に成果物取得が失敗しても
+ジョブの観測は残す。外部から各欄を上書きしても信頼済み証拠として取り込む経路はない。
+candidate_policy の結果、後続3ゲートの not_implemented、最終 merge_authorized=false は変えない。
+
+## 複数 run の規則
+
+[GitHub の contexts](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
+では同じ workflow の新規実行ごとに run_number が増え、再実行では同じ番号で run_attempt が増える。
+同じリポジトリ・workflow・PR イベント・head で全件を列挙し、最大 run_number を一度だけ選択する。
+API の返却順、完了時刻、run ID の大小には依存しない。番号、ID の重複、最新との作成時刻の同着・逆転、
+古い run の実行中・更新時刻が最新の作成以後の場合は、重なりが不明なので保留する。
+時刻と重複に関する制約は独自の保守的な条件。古い base の終了済み run は最新の照合に流用しない。
+最新だけが現在の PR・base・head に一致し、完了・成功し、最新 attempt 単独で必要な検証を満たす必要がある。
+最新が別 PR、旧 base、欠損、失敗、取消、未完了のいずれでも過去へ戻らない。
+
+[Runs API](https://docs.github.com/en/rest/actions/workflow-runs) の絞り込み検索には1,000件の上限がある。
+100件ずつ読み、上限到達、途中の件数変化、部分回答、ページ取得失敗を拒否する。
+job と check の照合後に再び全ページを取得し、番号順で一覧全体の一致を確認する。
+API は原子的スナップショットではないため、観測間だけの変更や最終照合後の更新は #218 でも考慮する。
+
+コネクタの個別 GET から一覧を再構成したオフライン対照では、#220 の head 8a649b2 の
+48919697596（番号22）と 48920111550（番号23）は同じ base、両方 attempt 1 で、後者を選択した。
+一方 #219 の番号18・19 は PR 配列が空で保留した。これらは選択処理の確認であり、一覧の完全性や真正性は未証明。
+
 ## CI の照合順序
 
 1. 候補の PR と develop を取得前後に照合する。[PR API](https://docs.github.com/en/rest/pulls/pulls) の
@@ -44,7 +90,7 @@ source、verifier、replayed、ID、ハッシュ、pass の自己申告で実取
    #215 の固定比較と併せ、ローカル Action、テスト、共有処理、設定、将来の例外設定も保護する。
 2. [Runs](https://docs.github.com/en/rest/actions/workflow-runs) で repository 971908696、
    workflow 448359640、.github/workflows/PRValidation.yml、pull_request、head、PR 番号と両側の repo・SHA を照合する。
-   同じ head の該当 run を成功で絞らず、複数なら保留。関連 PR 配列が過去時点の不変な記録とは仮定しない。
+   同じ head の該当 run を成功で絞らず、下記の規則で選ぶ。関連 PR 配列が過去時点の不変な記録とは仮定しない。
    REST の run・suite・job・check の head_sha が PR head と一致する形だけをサポートする。
    別形式は未確認とする。[イベントの GITHUB_SHA](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
    は PR の検証用マージ。changes、unit、image、dockerfile で checkout 直後の HEAD と比較し、
@@ -78,13 +124,44 @@ collaborators の permission（admin または write）を照合し、再取得�
 GitHub の stale 設定は差分や merge base の変化に関係する。ここでは base 更新時に常に再評価する。
 レビュー単独では承認時点の base を証明できない。
 
-推奨案は所有者による Dependabot PR の実承認と独立した [Jev 評価](jev-review.md) の併用。
-人間単独は手動判断用。Bot 単独は作成 workflow と権限を確定できず対象外。
-match_jev は将来の照合案で、対象、設定ファイルの SHA-256、コード、workflow、precheck、guardrails、
-AUTO_APPROVE、confidence 0.40、probability 0.60、margin 0.20、review ID を fixture で確認する。
-既存 workflow にはこれらを一体で認証する発行経路がない。高得点、dry-run、workflow 成功、Bot 名を代用しない。
-ENABLE_AUTO_APPROVE は既定 false のまま。Bot 承認案なら有効化・非 dry-run・実行結果・review ID と
-専用主体の検証がさらに必要。所有者の方式決定と [保護設定](branch-protection.md) の実証まで停止する。
+初期の検証では所有者による実承認と独立した [Jev 評価](jev-review.md) を併用する。
+[運用方式の比較](branch-protection.md) を踏まえ、定常運用の承認主体は所有者が別途決定する。
+
+### Jev 証拠の構造
+
+match_jev は target（共通の対象、head/base、コード期待値等）、review_id、workflow、code_sha、
+config_sha256、precheck、guardrails、auto_candidate、requested_model、options、response を照合する。
+options は実行時 ReviewOptions の全項目（dry_run、enabled、threshold、min_auto_probability、
+min_auto_margin）。比較する期待値は信頼済み発行経路が確認した適用設定と応答モデルから得る必要がある。
+現在の環境変数や証拠自身から復元した値を期待値に使わない。欠落、未確認、不一致は受理しない。
+
+要求モデルは jev-latest。response は model と answers.review の元の Choice 形式を保持する。
+validate_choice で type、choice、confidence、AUTO_APPROVE・HUMAN_REVIEW・UNCERTAIN の全確率、
+範囲、合計（既存の絶対許容差 1e-5）、最大値との整合を検証する。model_gates は実レビューと共通で
+AUTO 選択、confidence、AUTO probability、正かつ閾値以上の AUTO−HUMAN margin を判定する。
+既定値は順に 0.40、0.60、0.20。ENABLE_AUTO_APPROVE は既定 false。構造試験は承認操作を行わない。
+自己申告の precheck 等、dry-run、高得点、Bot 名、workflow 成功だけでは信頼できない。
+
+## 各ゲートを成功にできる条件と担当
+
+以下は将来必要な条件であり、本番の pass 発行経路は未実装。#216 は読み取り・独立照合・診断までを担当する。
+
+- 共通条件として #218 の隔離検証器が保護されたベース、実行モジュール・設定・依存の出所と
+  trusted_code_sha、読取主体と権限、実効保護と bypass を確認する。直接再取得した API 応答または
+  発行主体・用途・対象を認証した改変防止済み証拠を検証する。外部フラグや CLI による信頼切替は設けない。
+  候補判定と同じ対象・ポリシーで取得完了、構造正常、期限内、不確実性解消をすべて要求する。
+- trusted_ci は GitHub Actions が発行する正規 run・job・check を検証器が GitHub から再取得し、
+  上記の定義保護、最新実行、SHA、必須結果の全条件を確認した場合のみ成功にできる。
+- approval は GitHub が記録する有効な実承認と認証済み Jev 評価の両方を要求する。
+  レビュー時点の base、許可主体の権限と review ID、適用設定、モデル、判定コードを結び、
+  precheck と承認ガードレールの再現または独立検証を要する。自動承認方式では有効化、非 dry-run、
+  実行結果と review 作成主体も照合する。GitHub が要求する承認数は別途満たす。
+- 独立 Issue 案として Jev の証拠発行・検証を切り出す。保護された評価処理が、評価対象、入力 digest、
+  適用設定、モデル、結果、発行 run/attempt と時刻を認証可能な形で記録する。後から作られる review は
+  検証器が別途取得し対応付ける。失効・再利用防止、鍵と権限の分離、秘密情報除外も受入条件とする。
+- #217 は画像ビルド・スキャンの生成元、attempt・job、対象、ダウンロードバイトの digest を検証してから
+  脆弱性差分を判定する。#218 は実行環境、認証、権限、直前の全証拠再取得、競合対策と停止制御を担当する。
+  個別ゲートの成功を最終許可へ直接変換しない。
 
 ## 2026-12-12 の観測と評価
 
@@ -107,3 +184,11 @@ test_check は App、test_spoof は workflow と event、test_ambiguous は base
 test_jobs は結論と attempt、test_protected は保護差分、test_contract は識別値と外部 pass、
 test_reviews は古い承認と主体、test_superseded は dismissal、test_jev は review ID の省略を検出した。
 後続 pass 化は fixture 準備時にも停止し、既存 test_candidate の3ケースで失敗を確認した。
+
+### PR #220 追加レビューの変異試験
+
+隔離コピーの13変異を個別実行した。確率合計・選択肢・最大値・設定・モデル・閾値の6件、
+古い run 選択・失敗許容・ページ総数・再取得の4件、真正性偽装・API 障害の成功化・期限境界の3件。
+初回はページ総数の省略が別の件数検査に隠れた。追加レコードと総数が共に増えたケースを
+test_run_pages に加え、再試験で全13件を検出した。#207 にはこの途中変化と同着、部分再実行、
+UNCERTAIN 優位、設定差異、取得成功と真正性の混同を回帰ケースとして引き継ぐ。

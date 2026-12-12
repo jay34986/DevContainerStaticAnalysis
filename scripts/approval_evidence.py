@@ -1,10 +1,10 @@
 """Inspect owner reviews independently of Jev. Never call approval APIs."""
 
 import hashlib
-from decimal import Decimal
+from dataclasses import asdict
 
+from . import jev_review as jev
 from .dependabot_triage import ROOT, require, timestamp
-from .jev_review import unit_number
 from .trusted_ci import API, positive
 
 OWNER = 113755559
@@ -47,16 +47,25 @@ def inspect(gh, target, now):
     return dict(result, review="current_head", permission=permission["permission"])
 
 
-def match_jev(target, review, evaluation):
+def match_jev(target, review, evaluation, *, options, model):
     """Proposed owner + Jev receipt format. Structural only, no live issuer yet."""
     require(review["review"] == "current_head" and positive(evaluation["review_id"]) == review["review_id"]
-            and review["commit_id"] == target["head_sha"] and evaluation["target"] == target, "receipt_binding")
+            and review["commit_id"] == target["head_sha"] and evaluation["target"] == target
+            and all(type(evaluation["target"][k]) is type(v) for k, v in target.items()), "receipt_binding")
     digest = hashlib.sha256((ROOT / "config/jev-review.json").read_bytes()).hexdigest()
     require(evaluation["config_sha256"] == digest and evaluation["code_sha"] == target["base_sha"]
             and evaluation["workflow"] == ".github/workflows/DependabotJevReview.yml", "jev_source")
     require(evaluation["precheck"] is True and evaluation["guardrails"] is True
-            and evaluation["decision"] == "AUTO_APPROVE" and evaluation["auto_candidate"] is True, "jev_checks")
-    confidence, auto, human = (evaluation[key] for key in ("confidence", "auto_probability", "human_probability"))
-    require(all(unit_number(x) for x in (confidence, auto, human)), "scores")
-    require(confidence >= 0.40 and auto >= 0.60 and Decimal(str(auto)) - Decimal(str(human)) >= Decimal("0.20"),
-            "thresholds")
+            and evaluation["auto_candidate"] is True, "jev_checks")
+    require(isinstance(options, jev.ReviewOptions) and isinstance(model, str) and model.strip(),
+            "unconfirmed_settings")
+    options.validate()
+    applied = evaluation["options"]
+    require(isinstance(applied, dict) and applied.keys() == asdict(options).keys(), "settings")
+    actual = jev.ReviewOptions(**applied)
+    actual.validate()
+    require(actual == options and evaluation["requested_model"] == jev.JEV_MODEL, "settings")
+    decision = jev.validate_choice(evaluation["response"])
+    require(decision["model"] == model, "model")
+    _, gates = jev.model_gates(decision, options)
+    require(all(gates.values()), "thresholds")

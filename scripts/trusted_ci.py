@@ -33,6 +33,14 @@ OPTIONAL = {
 }
 
 
+class MissingEvidence(t.ReviewError):
+    """The requested list was retrieved but has no matching record."""
+
+
+class ExpiredRun(t.ReviewError):
+    """The current run is outside the diagnostic freshness window."""
+
+
 def positive(value):
     require(type(value) is int and value > 0, "invalid_id")
     return value
@@ -83,14 +91,42 @@ def merge_target(gh, target, paths):
     return commit["tree"]["sha"]
 
 
-def latest(gh, target):
+def run_inventory(gh, target):
+    """Read the whole filtered set, without a success filter or an ordering assumption."""
     path = f'actions/workflows/{WORKFLOW_ID}/runs?event=pull_request&head_sha={target["head_sha"]}'
-    response = gh.get(path + "&per_page=100")
-    runs = response["workflow_runs"]
-    require(positive(response["total_count"]) == len(runs) == 1, "missing_or_ambiguous_run")
-    run = runs[0]
-    require(positive(run["workflow_id"]) == WORKFLOW_ID and run["path"] == PATH
-            and run["event"] == "pull_request" and run["head_sha"] == target["head_sha"], "workflow")
+    runs = []
+    total = None
+    while total is None or len(runs) < total:
+        page = 1 + len(runs) // 100
+        response = gh.get(f"{path}&per_page=100&page={page}")
+        if total is None and type(response["total_count"]) is int and response["total_count"] == 0 and response["workflow_runs"] == []:
+            raise MissingEvidence("no_runs")
+        count = positive(response["total_count"])
+        # GitHub caps filtered searches at 1,000. At the cap completeness is uncertain.
+        require(count < 1000 and total in (None, count), "run_count")
+        total = count
+        batch = response["workflow_runs"]
+        require(isinstance(batch, list) and len(batch) == min(100, count - len(runs)), "partial_runs")
+        runs.extend(batch)
+    for key in ("id", "run_number"):
+        require(len({positive(r[key]) for r in runs}) == total, "duplicate_run")
+    return sorted(runs, key=lambda r: r["run_number"])
+
+
+def latest(runs, target):
+    """Choose by workflow sequence first. Never retry selection after a failed check."""
+    for item in runs:
+        require(positive(item["workflow_id"]) == WORKFLOW_ID and item["path"] == PATH
+                and item["event"] == "pull_request" and item["head_sha"] == target["head_sha"]
+                and positive(item["repository"]["id"]) == REPO_ID, "workflow")
+    run = max(runs, key=lambda item: positive(item["run_number"]))
+    created = timestamp(run["created_at"])
+    require(created <= timestamp(run["run_started_at"]), "run_time")
+    for older in runs:
+        if older is run:
+            continue
+        require(timestamp(older["created_at"]) < created and older["status"] == "completed"
+                and timestamp(older["updated_at"]) < created, "overlapping_runs")
     require(len(run["pull_requests"]) == 1, "ambiguous_pr")
     pr = run["pull_requests"][0]
     require(positive(pr["number"]) == target["number"] and pr["base"]["ref"] == "develop", "pr")
@@ -140,13 +176,16 @@ def verify_jobs(jobs, target, run, paths):
 
 def inspect(gh, target, paths, now):
     tree = merge_target(gh, target, paths)
-    run = latest(gh, target)
+    inventory = run_inventory(gh, target)
+    run = latest(inventory, target)
     rid, attempt, sid = map(positive, (run["id"], run["run_attempt"], run["check_suite_id"]))
     suite = gh.get(f"check-suites/{sid}")
     require(positive(suite["id"]) == sid and positive(suite["repository"]["id"]) == REPO_ID
             and suite["status"] == "completed" and suite["conclusion"] == "success", "suite")
     start, end = timestamp(run["run_started_at"]), timestamp(run["updated_at"])
-    require(now - timedelta(hours=24) <= start <= end <= now, "run_age")
+    require(start <= end <= now, "run_time")
+    if start <= now - timedelta(hours=24):
+        raise ExpiredRun("run_age")
     response = gh.get(f"actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100")
     jobs = response["jobs"]
     require(positive(response["total_count"]) == len(jobs), "partial_jobs")
@@ -166,9 +205,9 @@ def inspect(gh, target, paths, now):
         if job["conclusion"] == "success":
             require(start <= timestamp(job["started_at"]) <= timestamp(job["completed_at"]) <= end, "job_time")
         checks[job["name"]] = cid
-    require(latest(gh, target) == run, "run_changed")
+    require(run_inventory(gh, target) == inventory, "run_changed")
     return dict(workflow_id=WORKFLOW_ID, path=PATH, event="pull_request", app_id=APP_ID, tree_sha=tree,
-                run_id=rid, attempt=attempt, suite_id=sid, jobs=ids, checks=checks,
+                run_id=rid, run_number=run["run_number"], attempt=attempt, suite_id=sid, jobs=ids, checks=checks,
                 required=sorted(ci_changes.select_jobs(paths) | {"changes", "gate"}),
                 conclusions={job["name"]: job["conclusion"] for job in jobs},
                 check_head_sha=suite["head_sha"],
@@ -181,6 +220,8 @@ def inspect(gh, target, paths, now):
 def artifact_metadata(items, ci, now):
     """Describe one archive. REST metadata alone cannot prove the producer."""
     matches = [a for a in items if a["name"] == "devcontainer-security"]
+    if not matches:
+        raise MissingEvidence("no_artifact")
     require(len(matches) == 1, "artifact_inventory")
     item = matches[0]
     run = item["workflow_run"]
