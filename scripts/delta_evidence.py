@@ -253,6 +253,7 @@ def transport(token):
                         raise AcquisitionError("artifact request failed") from None
                     location = error.headers["Location"]
                 parsed = urlsplit(location)
+                print("artifact domain", parsed.hostname)
                 require(parsed.scheme == "https" and parsed.netloc == parsed.hostname and
                         parsed.hostname.endswith((".blob.core.windows.net", ".actions.githubusercontent.com")), "redirect")
                 response = opener.open(Request(location), timeout=60)

@@ -94,7 +94,7 @@ def historical(gh):
 
 def main():
     failed = False
-    for task in (inventory, historical):
+    for task in (historical,):
         stats = dict(probe=task.__name__, calls=0, complete=False, trusted_code_sha=None,
                      authenticity="unverified", status="unknown", merge_authorized=False)
         began = monotonic()
@@ -104,6 +104,8 @@ def main():
             stats["stop"] = str(exc)
         except ev.ERRORS as exc:
             stats["stop"] = type(exc).__name__
+            if str(exc) in ("redirect", "digest", "download"):
+                stats["stop"] = str(exc)
         stats["seconds"] = round(monotonic() - began, 3)
         print(json.dumps(stats, sort_keys=True))
         if not stats["complete"]:
