@@ -211,3 +211,90 @@ def test_transport(monkeypatch):
         else:
             assert e.transport("fixture")(1, 10) == b"bytes"
             assert not opener.open.call_args.args[0].has_header("Authorization")
+
+
+def test_six_receipts(tmp_path, monkeypatch, api):
+    """Exercise the protected adapter with a synthetic API and reduced #211 archives."""
+    import shutil
+    import test_native
+
+    gh, pages = api
+    test_native.test_compare(tmp_path, monkeypatch, None)
+    row = dict(number=1, candidate_status="candidate", triage=dict(files=[dict(filename=fixtures.PATH)],
+               pr=dict(base=dict(sha=fixtures.BASE), head=dict(sha=fixtures.HEAD))))
+    target = e.ev.subject(row, fixtures.BASE, fixtures.MERGE)
+    trees = dict(base=fixtures.BASE, merge=fixtures.HEAD)
+    config = e.ev.policy.read_json(e.delta.CONFIG)
+    info, archives = e.inventory(gh, target, NOW)
+    normal = dict(info, run_id=234, tree_sha=trees["merge"], jobs={e.NORMAL_JOB: 999})
+    regular = dict(archives["delta-merge-amd64"], id=200, run_id=234, name=e.NORMAL)
+    result = tmp_path / "vulnerability-delta"
+    reports, changes = {}, []
+    for name in [*archives, e.NORMAL]:
+        if name == "vulnerability-delta":
+            continue
+        producer = normal if name == e.NORMAL else info
+        _, side, cpu = ("", "merge", "amd64") if name == e.NORMAL else name.split("-")
+        folder = tmp_path / name
+        shutil.copytree(tmp_path / ("devcontainer-security-" + cpu), folder)
+        path = folder / "evidence/metadata.json"
+        subject = e.checkout(target, producer, trees[side], side)
+        meta = dict(json.loads(path.read_bytes()), **subject)
+        path.write_bytes(e.encode(meta))
+        if name == e.NORMAL:
+            (folder / "evidence/warm.log").unlink()
+            continue
+        output = result / name
+        output.mkdir(parents=True)
+        for file in ("sbom.json", "grype.json", "grype.sarif"):
+            shutil.copyfile(folder / file, output / file)
+        (output / "warnings.txt").write_text("")
+        conditions = scan.compare_native.read(folder, cpu, subject)[0]
+        native = json.loads((folder / "evidence/native.json").read_bytes())
+        grype = json.loads((folder / "grype.json").read_bytes())
+        rescan = dict(hashes={p.name: scan.sha256(p) for p in output.iterdir()},
+                      config=e.digest(grype["descriptor"]["configuration"]))
+        reports[name] = dict(subject=subject, settings=conditions[5:], hashes=meta["hashes"], rescan=rescan,
+                             **{k: native[k] for k in ("observed", "resolved", "image")})
+        if side == "merge":
+            changes.extend(e.delta.compare(grype["matches"], grype["matches"], cpu))
+    status = grype["descriptor"]["db"]["status"]
+    db = dict(status=status, expanded="a"*64, distribution=dict(status="active", built=status["built"],
+              schemaVersion=status["schemaVersion"], checksum="sha256:"+"b"*64))
+    doc = dict(e.delta.evaluate(changes, config, config, NOW), identity=target, rules=e.rules(config), db=db,
+               reports=reports, status="unknown", exceptions=e.digest(config))
+    key = tmp_path / "key"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
+    public = " ".join(key.with_suffix(".pub").read_text().split()[:2])
+    receipts, payloads = {}, {}
+    monkeypatch.setattr(e.ev, "current", lambda *args: fixtures.MERGE)
+    monkeypatch.setattr(e.ci, "inspect", lambda *args: deepcopy(normal))
+    monkeypatch.setattr(e, "normal_archive", lambda *args: regular)
+    original = gh.get.side_effect
+    gh.get.side_effect = lambda path: {"tree": {"sha": fixtures.BASE}} if path.startswith("git/") else original(path)
+
+    def collect():
+        return e.verify(gh, row, fixtures.BASE, lambda i, limit: payloads[i], receipts, public, clock=lambda: NOW)
+
+    for outcome in ("review", "clear"):
+        (result / "delta.json").write_bytes(e.encode(dict(doc, outcome=outcome)))
+        for name, meta in {**archives, e.NORMAL: regular}.items():
+            folder = tmp_path / name
+            buffer = BytesIO()
+            with ZipFile(buffer, "w") as archive:
+                for p in folder.rglob("*"):
+                    if p.is_file():
+                        archive.write(p, p.relative_to(folder))
+            data = payloads[meta["id"]] = buffer.getvalue()
+            meta["digest"] = "sha256:" + hashlib.sha256(data).hexdigest()
+            if name != e.NORMAL:
+                next(item for item in pages[2]["artifacts"] if item["name"] == name)["digest"] = meta["digest"]
+            observation = e.binding(target, trees, config, normal if name == e.NORMAL else info, meta)
+            receipts[name] = e.issue(observation, data, key, NOW)
+        if outcome == "review":
+            record = collect()
+            assert record["status"] == "unknown" and record["merge_authorized"] is False
+            assert len(record["details"]["archive_observation"]["signatures"]) == 6
+        else:
+            with pytest.raises(ReviewError, match="decision"):
+                collect()

@@ -16,6 +16,8 @@ from .jev_evidence import digest, encode, open_signed, seal, unique
 
 WORKFLOW = ".github/workflows/VulnerabilityDelta.yml"
 WORKFLOW_ID = 451729444
+NORMAL = "devcontainer-security"
+NORMAL_JOB = "image / Build, scan and test the DevContainer"
 ROLE = "vulnerability-archive"
 LIMIT = 256 * 1024 * 1024
 JOBS = {f"delta-{side}-{cpu}": f"native ({cpu}, {side}) / Build, scan and test the DevContainer"
@@ -50,7 +52,8 @@ def rules(config):
     return dict(version=1, comparison=digest({p: scan.sha256(Path("scripts", p + ".py")) for p in
                 ("delta_scan", "vulnerability_delta", "native_reports", "native_image", "compare_native", "delta_evidence")}),
                 exceptions=digest(config), exception_version=config["version"],
-                workflow=scan.sha256(Path(WORKFLOW)), build=scan.sha256(Path(".github/workflows/DockerImageScan.yml")))
+                workflow=scan.sha256(Path(WORKFLOW)), validation=scan.sha256(Path(ci.PATH)),
+                build=scan.sha256(Path(".github/workflows/DockerImageScan.yml")))
 
 
 def inventory(gh, target, now):
@@ -87,9 +90,10 @@ def inventory(gh, target, now):
 def binding(target, trees, config, info, meta):
     """Issuer supplies these fields from its private runner/upload channel."""
     name = meta["name"]
-    return dict(target=target, trees=trees, rules=rules(config), workflow_id=WORKFLOW_ID,
+    workflow = ci.WORKFLOW_ID if name == NORMAL else WORKFLOW_ID
+    return dict(target=target, trees=trees, rules=rules(config), workflow_id=workflow,
                 ref=f'refs/pull/{target["number"]}/merge', run_number=info["run_number"],
-                run_id=info["run_id"], attempt=info["attempt"], job_id=info["jobs"][JOBS[name]],
+                run_id=info["run_id"], attempt=info["attempt"], job_id=info["jobs"][NORMAL_JOB if name == NORMAL else JOBS[name]],
                 merge_sha=target["merge_sha"], name=name, id=meta["id"], digest=meta["digest"])
 
 
@@ -105,8 +109,22 @@ def authenticate(raw, key, expected, meta, data, info, now):
     issued = timestamp(body.pop("issued_at"))
     require(timestamp(meta["created_at"]) <= issued <= now < timestamp(meta["expires_at"])
             and encode(body) == encode(expected), "receipt")
-    ci.match_archive(meta, body, data, info, job=JOBS[meta["name"]])
+    ci.match_archive(meta, body, data, info, job=NORMAL_JOB if meta["name"] == NORMAL else JOBS[meta["name"]])
     return dict(issuer=digest(key), issued_at=issued.isoformat(), receipt_sha256=hashlib.sha256(raw).hexdigest())
+
+
+def normal_archive(gh, info, now):
+    page = gh.get(f'actions/runs/{info["run_id"]}/artifacts?per_page=100')
+    require(ci.positive(page["total_count"]) == len(page["artifacts"]), "partial normal artifacts")
+    return ci.artifact_metadata(page["artifacts"], info, now)
+
+
+def checkout(target, info, tree, side):
+    commit = target[side + "_sha"]
+    return dict(repository=target["repository"], repository_id=str(target["repository_id"]),
+                head_sha=target["head_sha"], base_sha=target["base_sha"], pr=target["number"],
+                run_id=str(info["run_id"]), attempt=str(info["attempt"]), checkout_sha=commit,
+                merge_sha=commit, tree=tree)
 
 
 def replay(root, target, trees, info, config, now, approval_key):
@@ -128,11 +146,7 @@ def replay(root, target, trees, info, config, now, approval_key):
         for side in scan.SIDES:
             name = f"delta-{side}-{cpu}"
             report, folder, output = reports[name], root / name, result / name
-            checkout = target[side + "_sha"]
-            subject = dict(repository=target["repository"], repository_id=str(target["repository_id"]),
-                           head_sha=target["head_sha"], base_sha=target["base_sha"], pr=target["number"],
-                           run_id=str(info["run_id"]), attempt=str(info["attempt"]), checkout_sha=checkout,
-                           merge_sha=checkout, tree=trees[side])
+            subject = checkout(target, info, trees[side], side)
             conditions = scan.compare_native.read(folder, cpu, subject)[0]
             native = json.loads((folder / "evidence/native.json").read_bytes())
             metadata = json.loads((folder / "evidence/metadata.json").read_bytes())
@@ -164,19 +178,28 @@ def verify(gh, row, develop, download, receipts, key, approval_key=None, clock=e
     trees = dict(base=sha(gh.get(f"git/commits/{develop}")["tree"]["sha"]), merge=normal["tree_sha"])
     config = ev.policy.read_json(delta.CONFIG)
     info, archives = inventory(gh, target, start)
+    regular = normal_archive(gh, normal, start)
     proofs = {}
     with TemporaryDirectory() as temp:
         root = Path(temp)
-        for name, meta in archives.items():
+        for name, meta in {**archives, NORMAL: regular}.items():
+            producer = normal if name == NORMAL else info
             data = download(meta["id"], LIMIT)
-            expected = binding(target, trees, config, info, meta)
-            proofs[name] = authenticate(receipts[name], key, expected, meta, data, info, clock())
-            unpack(data, root / name, OUTPUT if name == "vulnerability-delta" else FILES)
+            expected = binding(target, trees, config, producer, meta)
+            proofs[name] = authenticate(receipts[name], key, expected, meta, data, producer, clock())
+            if name == NORMAL:
+                unpack(data, root / name, FILES - {"evidence/warm.log"})
+                subject = checkout(target, normal, trees["merge"], "merge")
+                scan.compare_native.read(root / name, "amd64", subject, benchmark=False)
+            else:
+                unpack(data, root / name, OUTPUT if name == "vulnerability-delta" else FILES)
         doc = replay(root, target, trees, info, config, clock(), approval_key)
     require(inventory(gh, target, clock()) == (info, archives) and ci.inspect(gh, target, paths, clock()) == normal
+            and normal_archive(gh, normal, clock()) == regular
             and ev.current(gh, row, develop) == target["merge_sha"], "changed")
+    normal["artifact"] = regular
     verified = clock()
-    expiry = min(start + timedelta(seconds=600), timestamp(doc["db"]["status"]["built"]) + timedelta(hours=48),
+    expiry = min(start + timedelta(seconds=600), timestamp(regular["expires_at"]), timestamp(doc["db"]["status"]["built"]) + timedelta(hours=48),
                  *(timestamp(r["started_at"]) + timedelta(hours=24) for r in (info, normal)),
                  *(timestamp(a["expires_at"]) for a in archives.values()),
                  *(timestamp(r["exception"]["expires_at"]) for r in doc["findings"] if r["exception"]))
