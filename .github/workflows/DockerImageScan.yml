@@ -48,7 +48,9 @@ jobs:
           ref: ${{ env.EXPECTED_SHA }}
           persist-credentials: "false"
       - name: Verify checkout ${{ github.sha }}
-        run: test "$(git rev-parse HEAD)" = "${EXPECTED_SHA:-$GITHUB_SHA}"
+        run: |
+          echo "Expected checkout ${EXPECTED_SHA:-$GITHUB_SHA}"
+          test "$(git rev-parse HEAD)" = "${EXPECTED_SHA:-$GITHUB_SHA}"
 
       - name: Set up Docker Buildx
         id: builder

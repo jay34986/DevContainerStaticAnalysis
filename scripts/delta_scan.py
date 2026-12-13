@@ -4,14 +4,12 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic
-from urllib.request import urlopen
 
 from . import compare_native, native_reports, vulnerability_delta as delta
 from .native_image import require, run, save
@@ -19,6 +17,8 @@ from .jev_evidence import digest, unique
 from .dependabot_triage import timestamp
 
 ROOT = "https://grype.anchore.io/databases/v6/"
+# Only this reviewed literal FROM/internal COPY graph is in the candidate scope.
+DOCKERFILE = "39ad0d8e0dd27f1e7abe1af581689b67eed2c11b9cff33f75bf1fd9403f5e4dd"
 SIDES = ("base", "merge")
 
 
@@ -33,8 +33,8 @@ def sha256(path):
 
 def database(work, env):
     start = monotonic()
-    with urlopen(ROOT + "latest.json", timeout=30) as response:
-        metadata = json.load(response, object_pairs_hook=unique)
+    metadata, = json.loads(subprocess.check_output(["grype", "db", "list", "-o", "json"],
+                                                   cwd=work, env=env, timeout=60), object_pairs_hook=unique)
     name = metadata["path"]
     require(metadata["status"] == "active" and re.fullmatch(r"vulnerability-db_[\w.:-]+\.tar\.zst", name)
             and re.fullmatch(r"sha256:[a-f0-9]{64}", metadata["checksum"]), "distribution")
@@ -75,7 +75,10 @@ def scan(folder, output, db, env, expected):
     config = native_reports.verify_scan(result, db["status"], bom["metadata"]["component"],
                                         {c["bom-ref"]: c for c in bom["components"]})
     native_reports.verify_sarif(sarif, result["matches"])
+    require(config["db"]["cache-dir"] == env["GRYPE_DB_CACHE_DIR"], "DB directory")
     require(not result.get("ignoredMatches"), "ignored matches")
+    print(output.name, len(result["matches"]), "rescan", monotonic()-start, "config", digest(config),
+          "warnings", (output / "warnings.txt").stat().st_size, flush=True)
     return result["matches"], dict(config=digest(config), seconds=monotonic()-start,
                                    hashes={p.name: sha256(p) for p in output.iterdir()})
 
@@ -85,6 +88,7 @@ def inputs(root):
     base, head = run("git", "show", "-s", "--format=%P", "HEAD").split()
     require([base, head] == [target["base_sha"], target["head_sha"]], "parents")
     tree = run("git", "rev-parse", base + "^{tree}")
+    require(sha256(Path(".devcontainer/Dockerfile")) == DOCKERFILE, "unreviewed build graph")
     require(run("git", "show", base + ":.devcontainer/Dockerfile") ==
             Path(".devcontainer/Dockerfile").read_text().strip(), "Dockerfile changed")
     reports = {}
@@ -139,8 +143,18 @@ def main(root, output):
             "version": 1, "exceptions": []}
         result = delta.evaluate(changes, config, json.loads(delta.CONFIG.read_bytes(), object_pairs_hook=unique), now())
         unchanged(db)
-        print(result["outcome"], "authenticity unverified")
-        save(output / "delta.json", dict(result, reports=reports, db=db, comparison_seconds=monotonic()-start,
+        print(result["outcome"], "authenticity unverified", "comparison", monotonic()-start)
+        for name, report in reports.items():
+            print(name, report["subject"]["tree"], report["image"], report["hashes"]["sbom.json"])
+        from .delta_evidence import rules
+        from .merge_evidence import subject
+        target = reports["delta-merge-amd64"]["subject"]
+        row = dict(number=target["pr"], triage=dict(pr={k: dict(sha=target[k + "_sha"]) for k in ("head", "base")}))
+        identity = subject(row, base, target["merge_sha"])
+        require(target["repository"] == identity["repository"] and target["repository_id"] == str(identity["repository_id"]),
+                "repository")
+        save(output / "delta.json", dict(result, identity=identity, rules=rules(config),
+                                         reports=reports, db=db, comparison_seconds=monotonic()-start,
                                          status="unknown", authenticity="unverified", exceptions=digest(config)))
 
 

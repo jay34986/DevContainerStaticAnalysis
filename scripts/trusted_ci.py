@@ -226,9 +226,9 @@ def inspect(gh, target, paths, now):
                 run_head_sha=run["head_sha"], checkout_sha=target["merge_sha"])
 
 
-def artifact_metadata(items, ci, now):
+def artifact_metadata(items, ci, now, *, name="devcontainer-security"):
     """Describe one archive. REST metadata alone cannot prove the producer."""
-    matches = [a for a in items if a["name"] == "devcontainer-security"]
+    matches = [a for a in items if a["name"] == name]
     if not matches:
         raise MissingEvidence("no_artifact")
     require(len(matches) == 1, "artifact_inventory")
@@ -244,10 +244,10 @@ def artifact_metadata(items, ci, now):
                 head_sha=run["head_sha"], attempt=None, job_id=None, merge_sha=None, trusted=False)
 
 
-def match_archive(metadata, binding, data, ci):
+def match_archive(metadata, binding, data, ci, *, job="image / Build, scan and test the DevContainer"):
     """Compare against a separately authenticated producer receipt (not available in v1)."""
     require(binding["attempt"] == ci["attempt"] and binding["merge_sha"] == ci["checkout_sha"]
-            and binding["job_id"] == ci["jobs"]["image / Build, scan and test the DevContainer"]
+            and binding["job_id"] == ci["jobs"][job]
             and binding["run_id"] == metadata["run_id"] == ci["run_id"]
             and binding["id"] == metadata["id"] and binding["digest"] == metadata["digest"]
             == "sha256:" + hashlib.sha256(data).hexdigest(), "artifact_binding")

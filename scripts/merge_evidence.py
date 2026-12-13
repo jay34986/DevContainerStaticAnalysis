@@ -8,7 +8,7 @@ from . import approval_evidence, dependabot_triage as t, merge_policy as policy,
 from .dependabot_triage import require, sha, timestamp
 from .jev_review import AcquisitionError
 
-KINDS = ("trusted_ci", "approval")
+KINDS = ("trusted_ci", "approval", "vulnerability_delta")
 ERRORS = (*t.CLI_ERRORS, OverflowError, IndexError)
 
 
@@ -118,6 +118,8 @@ def observe_approval(gh, target, state):
 def observe(gh, row, develop, start):
     target = subject(row, develop, None)
     states = {kind: diagnostic() for kind in KINDS}
+    # Only the isolated collector has the pinned issuer and independent receipts.
+    states["vulnerability_delta"]["uncertainty"].append("producer_receipts_required")
     try:
         target["merge_sha"] = current(gh, row, develop)
         paths = {f["filename"] for f in row["triage"]["files"]}
