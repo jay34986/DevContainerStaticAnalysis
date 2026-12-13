@@ -170,7 +170,7 @@ def manifest_absent(role: str, status: str) -> bool:
 
 
 def resolve_tag(gh: ReadOnlyGitHub, repo: str, tag: str) -> str:
-    upstream = ReadOnlyGitHub(repo, gh.token, allow_anonymous=True)
+    upstream = gh.upstream(repo)
     ref = f"refs/tags/{tag}"
     result = json_object(upstream.get("git/ref/tags/" + urllib.parse.quote(tag, safe="")))
     require(result["ref"] == ref, "Action tag identity mismatch")

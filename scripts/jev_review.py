@@ -88,7 +88,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ReviewError(message)
 
 
-def request_json(url: str, token: str, payload: JSONValue = None) -> JSONValue:
+def request_json(url: str, token: str, payload: JSONValue = None, *, observe=None) -> JSONValue:
     """Request JSON from an API and return the decoded response."""
     parsed_url = urllib.parse.urlsplit(url)
     if not (
@@ -121,6 +121,8 @@ def request_json(url: str, token: str, payload: JSONValue = None) -> JSONValue:
             timeout=REQUEST_TIMEOUT_SECONDS,
         ) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
+            if observe is not None:
+                observe(response.headers)
         if len(raw) > MAX_RESPONSE_BYTES:
             message = "API response too large"
             raise AcquisitionError(message)
@@ -150,6 +152,10 @@ class ReadOnlyGitHub:
             raise ReviewError(message)
         self.repository = repository
         self.token = token
+
+    def upstream(self, repository: str) -> ReadOnlyGitHub:
+        """Keep authentication when resolving upstream Action tags."""
+        return ReadOnlyGitHub(repository, self.token, allow_anonymous=True)
 
     def get(self, path: str) -> JSONValue:
         """Read a repository endpoint."""
