@@ -237,11 +237,16 @@ def transport(token):
     """Build a bounded REST transport. Never forward the token to blob storage."""
     from urllib.error import HTTPError
     from urllib.parse import urlsplit
-    from urllib.request import Request, build_opener
-    from .jev_review import NoRedirect, AcquisitionError
+    from urllib.request import HTTPRedirectHandler, Request, build_opener
+    from .jev_review import AcquisitionError
+
+    class ManualRedirect(HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            # Let urllib surface HTTPError so only the first 302 can be inspected.
+            return None
 
     def download(artifact_id, limit):
-        opener = build_opener(NoRedirect)
+        opener = build_opener(ManualRedirect)
         url = f"{ci.API}/actions/artifacts/{ci.positive(artifact_id)}/zip"
         request = Request(url, headers={"Authorization": f"Bearer {token}"})
         try:
@@ -253,7 +258,7 @@ def transport(token):
                         raise AcquisitionError("artifact request failed") from None
                     location = error.headers["Location"]
                 parsed = urlsplit(location)
-                require(parsed.scheme == "https" and parsed.netloc == parsed.hostname and
+                require(parsed.hostname and parsed.scheme == "https" and parsed.netloc == parsed.hostname and
                         parsed.hostname.endswith((".blob.core.windows.net", ".actions.githubusercontent.com")), "redirect")
                 response = opener.open(Request(location), timeout=60)
             with response:

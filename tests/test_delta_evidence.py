@@ -350,3 +350,25 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
         else:
             with pytest.raises(ReviewError, match="decision"):
                 collect()
+
+
+def test_real_redirect_handler(monkeypatch):
+    """Exercise urllib's error chain instead of injecting an HTTPError at opener.open."""
+    from urllib import request
+    from email.message import Message
+
+    calls = []
+
+    def send(self, req):
+        calls.append((req.host, req.get_header("Authorization")))
+        response = BytesIO(b"archive")
+        response.code = response.status = 302 if len(calls) == 1 else 200
+        response.msg = "fixture"
+        response.headers = Message()
+        response.headers["Location"] = "https://example.blob.core.windows.net/zip"
+        response.info = lambda: response.headers
+        return response
+
+    monkeypatch.setattr(request.HTTPSHandler, "https_open", send)
+    assert e.transport("fixture")(1, 10) == b"archive"
+    assert calls == [("api.github.com", "Bearer fixture"), ("example.blob.core.windows.net", None)]

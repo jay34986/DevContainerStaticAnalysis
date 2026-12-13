@@ -40,6 +40,22 @@ CASES = [
      '        require(item is issued[kind], "unissued")', "pass", "substitution[reuse]"),
     (CONTROL, 'and job["head_sha"] == commit\n                and ci.positive(job["run_attempt"]) == ci.positive(push["run_attempt"])',
      'and job["head_sha"] == commit', "push_checks[attempt]"),
+    ("delta_evidence", "build_opener(ManualRedirect)", "build_opener(ev.approval_evidence.jev.NoRedirect)", "delta_evidence:real_redirect_handler"),
+    ("read_probe", "expected != bool(page)", "False", "read_probe:missing_next"),
+    ("read_probe", '"sha256:" + hashlib.sha256(data).hexdigest() == meta["digest"]', "True", "read_probe:historical_corrupt"),
+    ("read_probe", "limit <= 60", "False", "read_probe:anonymous"),
+    ("read_probe", "self.more and len(page) != 10", "False", "read_probe:partial"),
+    (CONTROL, "identity not in lab.requests", "True", "request_once"),
+    (CONTROL, "confirm() == identity", "True", "request_rejected[changed]"),
+    (CONTROL, "start <= sent < start + timedelta(seconds=600)", "True", "request_rejected[expired]"),
+    ("read_probe", " or absent)", ")", "read_probe:undated_absence"),
+    ("read_probe", "prs=reports,", "prs=reports[:1],", "read_probe:reports"),
+    ("read_probe", 'gate["acquisition"] == "collected" and (gate["freshness"] == "current" or absent)',
+     'True', "read_probe:revalidate[ci_error]"),
+    ("read_probe", 'reasons=reasons or ["policy_match"]', 'reasons=row["reasons"]', "read_probe:safe_output"),
+    ("read_probe", '"pr_changed_or_unavailable" not in gate["uncertainty"]', 'True', "read_probe:change_signal"),
+    ("read_probe", 'ev.current(gh, row, develop) == row["gates"]["trusted_ci"]["merge_sha"]',
+     'True', "read_probe:revalidate[late_change]"),
 ]
 
 
