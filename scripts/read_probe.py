@@ -40,15 +40,41 @@ class Reader(api.ReadOnlyGitHub):
     def pages(self, path, key=None):
         # Probe the following page even after a short page. Never follow a supplied URL.
         rows = []
+        expected = None
         for index in range(1, api.MAX_PAGES + 1):
             data = self.get(f"{path}{'&' if '?' in path else '?'}per_page=10&page={index}")
             page = data[key] if key else data
             if not isinstance(page, list) or len(page) > 10 or (self.more and len(page) != 10):
                 raise Stopped("partial_page")
+            if expected is not None and expected != bool(page):
+                raise Stopped("pagination_changed")
+            expected = self.more
             if not page:
                 return rows
             rows.extend(api.json_object(item) for item in page)
         raise Stopped("page_limit")
+
+
+def coverage(gh, row):
+    """Count visible review and CI metadata even on ineligible heads. No verdict."""
+    target = row["triage"]["pr"]
+    reviews = gh.pages(f'pulls/{row["number"]}/reviews')
+    require(len({ev.ci.positive(r["id"]) for r in reviews}) == len(reviews), "duplicate_review")
+    counts = gh.stats["metadata"]
+    counts["reviews"] += len(reviews)
+    head = target["head"]["sha"]
+    try:
+        runs = ev.ci.run_inventory(gh, {"head_sha": head})
+    except ev.ci.MissingEvidence:
+        counts["heads_without_ci"] += 1
+        return
+    counts["runs"] += len(runs)
+    latest = runs[-1]
+    require(latest["head_sha"] == head and latest["workflow_id"] == ev.ci.WORKFLOW_ID, "run")
+    page = gh.get(f'actions/runs/{latest["id"]}/artifacts?per_page=100')
+    require(len({ev.ci.positive(a["id"]) for a in page["artifacts"]})
+            == len(page["artifacts"]) == page["total_count"], "partial")
+    counts["latest_artifacts"] += len(page["artifacts"])
 
 
 def inventory(gh):
@@ -61,7 +87,9 @@ def inventory(gh):
                     classification=Counter(r["candidate_status"] for r in rows),
                     stale_base=sum(r["triage"]["pr"]["base"]["sha"] != develop for r in rows))
     require(result["complete"] is True, "incomplete")
+    gh.stats["metadata"] = Counter()
     for row in rows:
+        coverage(gh, row)
         if row["candidate_status"] == "candidate":
             ev.observe(gh, row, develop, start)
             require(all(row["gates"][k]["freshness"] == "current" for k in ("trusted_ci", "approval")),
@@ -93,7 +121,6 @@ def historical(gh):
 
 
 def main():
-    failed = False
     for task in (inventory, historical):
         stats = dict(probe=task.__name__, calls=0, complete=False, trusted_code_sha=None,
                      authenticity="unverified", status="unknown", merge_authorized=False)
@@ -109,10 +136,8 @@ def main():
         stats["seconds"] = round(monotonic() - began, 3)
         print(json.dumps(stats, sort_keys=True))
         if not stats["complete"]:
-            failed = True
-            if "stop" in stats and stats["stop"].startswith("API"):
-                break
-    return int(failed)
+            return 1
+    return 0
 
 
 if __name__ == "__main__":
