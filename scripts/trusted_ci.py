@@ -146,12 +146,17 @@ def check_subject(run, target):
     return run
 
 
-def steps_for(logical, merge):
+def steps_for(logical, merge, *, push_job=None):
     workflow = yaml.safe_load((t.ROOT / PATH).read_text())["jobs"][logical]
     if "uses" in workflow:
         jobs = yaml.safe_load((t.ROOT / workflow["uses"]).read_text())["jobs"]
-        require(len(jobs) == 1, "unexpected_children")
-        workflow = next(iter(jobs.values()))
+        if logical == "actions" and push_job:
+            workflow = jobs[push_job.split(" / ")[1]]
+        else:
+            require(len(jobs) == 1, "unexpected_children")
+            workflow = next(iter(jobs.values()))
+    if push_job and logical == "changes":
+        workflow["steps"] = [s for s in workflow["steps"] if s.get("if") != "github.event_name == 'pull_request'"]
     return [s["name"].replace("${{ github.sha }}", merge) for s in workflow["steps"]]
 
 
@@ -183,10 +188,8 @@ def verify_jobs(jobs, target, run, paths):
     return ids
 
 
-def inspect(gh, target, paths, now):
-    tree = merge_target(gh, target, paths)
-    inventory = run_inventory(gh, target)
-    run = latest(inventory, target)
+def verify_checks(gh, target, run, now, validate):
+    """Common suite, producer, attempt, timing and check bindings for PR and push."""
     rid, attempt, sid = map(positive, (run["id"], run["run_attempt"], run["check_suite_id"]))
     suite = gh.get(f"check-suites/{sid}")
     require(positive(suite["id"]) == sid and positive(suite["repository"]["id"]) == REPO_ID
@@ -198,7 +201,7 @@ def inspect(gh, target, paths, now):
     response = gh.get(f"actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100")
     jobs = response["jobs"]
     require(positive(response["total_count"]) == len(jobs), "partial_jobs")
-    ids = verify_jobs(jobs, target, run, paths)
+    ids = validate(jobs)
     checks = {}
     for job in jobs:
         url = job["check_run_url"]
@@ -214,16 +217,24 @@ def inspect(gh, target, paths, now):
         if job["conclusion"] == "success":
             require(start <= timestamp(job["started_at"]) <= timestamp(job["completed_at"]) <= end, "job_time")
         checks[job["name"]] = cid
-    require(run_inventory(gh, target) == inventory, "run_changed")
-    return dict(workflow_id=WORKFLOW_ID, path=PATH, event="pull_request", app_id=APP_ID, tree_sha=tree,
-                run_id=rid, run_number=run["run_number"], attempt=attempt, suite_id=sid, jobs=ids, checks=checks,
-                required=sorted(ci_changes.select_jobs(paths) | {"changes", "gate"}),
+    return dict(run_id=rid, run_number=run["run_number"], attempt=attempt, suite_id=sid, jobs=ids, checks=checks,
                 conclusions={job["name"]: job["conclusion"] for job in jobs},
                 check_head_sha=suite["head_sha"],
                 started_at=start.isoformat(), updated_at=end.isoformat(),
                 last_job_completed_at=max(timestamp(j["completed_at"]) for j in jobs
-                                          if j["conclusion"] == "success").isoformat(),
-                run_head_sha=run["head_sha"], checkout_sha=target["merge_sha"])
+                                          if j["conclusion"] == "success").isoformat())
+
+
+def inspect(gh, target, paths, now):
+    tree = merge_target(gh, target, paths)
+    inventory = run_inventory(gh, target)
+    run = latest(inventory, target)
+    details = verify_checks(
+        gh, target, run, now, lambda jobs: verify_jobs(jobs, target, run, paths))
+    require(run_inventory(gh, target) == inventory, "run_changed")
+    return dict(workflow_id=WORKFLOW_ID, path=PATH, event="pull_request", app_id=APP_ID, tree_sha=tree,
+                required=sorted(ci_changes.select_jobs(paths) | {"changes", "gate"}),
+                run_head_sha=run["head_sha"], checkout_sha=target["merge_sha"], **details)
 
 
 def artifact_metadata(items, ci, now, *, name="devcontainer-security"):

@@ -31,7 +31,7 @@ def keys(tmp_path_factory):
 
 
 class Flow:
-    def __init__(self, keys, monkeypatch, bot=False):
+    def __init__(self, keys, monkeypatch, bot=False, *, defer=False):
         self.keys = keys
         pub = [" ".join(path.with_suffix(".pub").read_text().split()[:2]) for path in keys]
         self.profile = e.Profile(8, 15, "jev-1.13.0", *pub, (333, "dedicated[bot]") if bot else None)
@@ -82,6 +82,8 @@ class Flow:
             AUTO_APPROVE=0.6, HUMAN_REVIEW=0.4, UNCERTAIN=0.0))
         self.request = Mock(return_value=answer)
         monkeypatch.setattr(e.jev, "request_json", self.request)
+        if defer:
+            return
         self.raw = e.issue(self.gh, self.row, self.profile, self.expected, ORIGIN, keys[0], "dummy-secret", lambda: START)
         self.body = json.loads(self.raw)["body"]
         self.ledger = e.Ledger(sqlite3.connect(":memory:"))
