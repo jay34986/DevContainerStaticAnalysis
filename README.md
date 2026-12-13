@@ -9,7 +9,7 @@ The DevContainer is configured with Linters and VS Code extensions.
 
 ## DevContainer Base Image
 
-- `public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal`
+- `public.ecr.aws/amazonlinux/amazonlinux:2023.12.20261211.0-minimal`
   - Using Amazon Linux 2023 minimal image for the runtime stage
   - Using `dnf` as package manager
 
@@ -25,7 +25,7 @@ are resolved by the build or by upstream tools.
 | --- | ---: | --- |
 | actionlint | 1.7.12 | Linter for GitHub Actions |
 | awscli | 2.34.57 | AWS CLI |
-| ghalint | 1.5.6 | Linter for GitHub Actions |
+| ghalint | 1.6.0 | Linter for GitHub Actions |
 | hadolint | 2.14.0 | Linter for Dockerfile |
 | shellcheck | 0.11.0 | Linter for Bash |
 
@@ -34,7 +34,7 @@ are resolved by the build or by upstream tools.
 | Software | Version | Notes |
 | --- | ---: | --- |
 | markdownlint-cli2 | 0.22.1 | Linter for Markdown |
-| npm | 11.16.0 | Local Node.js package manager in `/opt/node` |
+| npm | 11.19.0 | Local Node.js package manager in `/opt/node` |
 | SecretLint | 13.0.2 | Secret detection tool |
 | `@secretlint/secretlint-rule-preset-recommend` | 13.0.2 | Recommended rules for SecretLint |
 
@@ -43,7 +43,7 @@ are resolved by the build or by upstream tools.
 | Software | Version | Notes |
 | --- | ---: | --- |
 | cfn-lint | 1.51.1 | Linter for CloudFormation |
-| uv | 0.11.16 | Python package and project manager |
+| uv | 0.13.15 | Python package and project manager |
 | yamllint | 1.38.0 | Linter for YAML |
 
 ### Installed via pip command
@@ -63,11 +63,11 @@ are resolved by the build or by upstream tools.
 | git | 2.50.1 | Git command |
 | glibc-locale-source | 2.34 | Source for generating locale data |
 | gzip | 1.12 | Compression tool |
-| jq | 1.7.1 | JSON processor |
+| jq | 1.8.1 | JSON processor |
 | nodejs24 | 24.15.0 | Node.js runtime |
 | nodejs24-npm | 11.12.1 | System Node.js package manager (`/usr/bin/npm`) |
-| python3.14 | 3.14.4 | Python runtime |
-| python3.14-pip | 25.1.1 | OS-provided pip for Python |
+| python3.14 | 3.14.10 | Python runtime |
+| python3.14-pip | 26.1.1 | OS-provided pip for Python |
 | ripgrep | 14.1.1 | Fast text search tool |
 | spal-release | 2023 | SPAL repository configuration |
 | tar | 1.34 | Archive tool |
