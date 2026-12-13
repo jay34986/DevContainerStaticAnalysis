@@ -7,6 +7,9 @@ on:  # yamllint disable-line rule:truthy
       architecture:
         type: string
         default: amd64
+      delta-side:
+        type: string
+        default: ""
       benchmark:
         type: boolean
         default: false
@@ -32,6 +35,7 @@ jobs:
     runs-on: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     env:
       ARCH: ${{ inputs.architecture }}
+      EXPECTED_SHA: ${{ inputs.delta-side == 'base' && github.event.pull_request.base.sha || github.sha }}
       BENCHMARK: ${{ inputs.benchmark }}
       GRYPE_DB_AUTO_UPDATE: "false"
     timeout-minutes: 30
@@ -41,9 +45,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
+          ref: ${{ env.EXPECTED_SHA }}
           persist-credentials: "false"
       - name: Verify checkout ${{ github.sha }}
-        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        run: test "$(git rev-parse HEAD)" = "${EXPECTED_SHA:-$GITHUB_SHA}"
 
       - name: Set up Docker Buildx
         id: builder
@@ -119,12 +124,14 @@ jobs:
         run: |
           test -s sbom.json && test -s grype.json && test -s grype.sarif
           sha256sum -c evidence/db.sha256 evidence/input.sha256
-          python3 "$GITHUB_WORKSPACE/scripts/native_image.py" report
+          GITHUB_SHA="$EXPECTED_SHA" python3 "$GITHUB_WORKSPACE/scripts/native_image.py" report
 
       - name: Store SBOM and scan reports
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: ${{ (inputs.benchmark || env.ARCH == 'arm64') && format('devcontainer-security-{0}', env.ARCH) || 'devcontainer-security' }}
+          name: >-
+            ${{ inputs.delta-side && format('delta-{0}-{1}', inputs.delta-side, env.ARCH) ||
+            (inputs.benchmark || env.ARCH == 'arm64') && format('devcontainer-security-{0}', env.ARCH) || 'devcontainer-security' }}
           overwrite: true
           path: |
             ${{ runner.temp }}/evidence/
