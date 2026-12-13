@@ -2,13 +2,18 @@
 name: Read-only feasibility
 
 on:  # yamllint disable-line rule:truthy
-  push:
-    branches: [feature/235-trusted-read]
+  workflow_dispatch:
+    inputs:
+      historical:
+        description: Measure historical PR 233 ZIPs until expiry
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
   measure:
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
@@ -17,12 +22,14 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+      - name: Checkout measured revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Measure only
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          HISTORICAL: ${{ inputs.historical }}
         run: |
           python3 -B -m scripts.read_probe

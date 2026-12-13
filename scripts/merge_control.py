@@ -149,6 +149,7 @@ class Simulation:
         self.ledger = ledger
         self.calls = []
         self.requests = set()
+        self.diagnostic_starts = {}
         self.alerts = []
         if not initialize:
             return
@@ -332,3 +333,43 @@ def simulate(lab, number):
         reason = error.state if isinstance(error, PostStatus) else type(error).__name__
         lab.alerts.append((op, reason))
         raise
+
+
+def simulate_diagnostic(lab, number, *, missing):
+    """Isolated scheduling control. No dispatcher or real credentials."""
+    controls(lab)
+    require(missing is True, "not_required")
+    start = lab.clock()
+
+    def confirm():
+        _, target, normal = plan(lab.gh, number, lab.clock())
+        require(target["base_sha"] == target["develop_sha"] == lab.code, "base")
+        return jev.digest([target, normal])
+
+    identity = confirm()
+    require(identity not in lab.requests, "duplicate")
+    require(confirm() == identity, "changed")
+    controls(lab)
+    sent = lab.clock()
+    require(start <= sent < start + timedelta(seconds=600), "request_age")
+    lab.requests.add(identity)
+    lab.diagnostic_starts[identity] = sent
+    return identity
+
+
+def diagnostic_result(lab, number, request, run_id, attempt):
+    """Bind a simulated dispatch response to the latest complete diagnostic, then re-plan."""
+    controls(lab)
+    identity = request
+    require(identity in lab.diagnostic_starts, "unsolicited")
+    requested = lab.diagnostic_starts[identity]
+    start = lab.clock()
+    _, target, normal = plan(lab.gh, number, start)
+    require(jev.digest([target, normal]) == identity, "changed")
+    info, _ = delta.inventory(lab.gh, target, lab.clock())
+    require(info["run_id"] == ci.positive(run_id) and info["attempt"] == ci.positive(attempt)
+            and requested <= timestamp(info["started_at"]) <= lab.clock(), "unrelated_run")
+    _, latest, observed = plan(lab.gh, number, lab.clock())
+    require(jev.digest([latest, observed]) == identity and start <= lab.clock() < start + timedelta(seconds=600),
+            "revalidate")
+    return info

@@ -552,3 +552,47 @@ def test_external_registry(lab):
     with pytest.raises(e.jev.ReviewError, match="unissued"):
         c.check_gates(fake, HEAD, NOW, fake)
     assert not lab.calls
+
+
+def test_request_once(lab):
+    identity = c.simulate_diagnostic(lab, 190, missing=True)
+    with pytest.raises(e.jev.ReviewError, match="duplicate"):
+        c.simulate_diagnostic(lab, 190, missing=True)
+    assert lab.requests == {identity} and not lab.calls
+
+
+@pytest.mark.parametrize("case", ["expired", "changed", "outside", "present", "off"])
+def test_request_rejected(lab, case, monkeypatch):
+    if case == "expired":
+        lab.clock = iter([START, START, START, START + timedelta(seconds=600), START + timedelta(seconds=600)]).__next__
+    elif case == "changed":
+        inspect = c.ci.inspect
+        attempts = iter([1, 2])
+        monkeypatch.setattr(c.ci, "inspect", lambda *a: dict(inspect(*a), attempt=next(attempts)))
+    elif case == "outside":
+        lab.fixture.record["texts"][fixture.triage.PIP]["head"] = "yamllint==9.0.0\n"
+    elif case == "off":
+        lab.mode = "off"
+    with pytest.raises(e.jev.ReviewError):
+        c.simulate_diagnostic(lab, 190, missing=case != "present")
+    assert not lab.requests and not lab.calls
+
+
+@pytest.mark.parametrize("case", ["valid", "old", "run", "attempt", "lost"])
+def test_diagnostic_result(lab, monkeypatch, case):
+    request = c.simulate_diagnostic(lab, 190, missing=True)
+    started = START if case == "old" else lab.clock()
+    info = dict(run_id=17, attempt=1, started_at=started.isoformat())
+
+    def observe(*args):
+        if case == "lost":
+            lab.fixture.inventory["errors"] = ["partial"]
+        return info, {}
+
+    monkeypatch.setattr(c.delta, "inventory", observe)
+    if case == "valid":
+        assert c.diagnostic_result(lab, 190, request, 17, 1) == info
+    else:
+        with pytest.raises(e.jev.ReviewError):
+            c.diagnostic_result(lab, 190, request, 16 if case == "run" else 17, 2 if case == "attempt" else 1)
+    assert not lab.calls

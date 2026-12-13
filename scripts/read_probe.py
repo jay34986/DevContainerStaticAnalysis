@@ -121,7 +121,8 @@ def historical(gh):
 
 
 def main():
-    for task in (inventory, historical):
+    tasks = (inventory, historical) if os.getenv("HISTORICAL") == "true" else (inventory,)
+    for task in tasks:
         stats = dict(probe=task.__name__, calls=0, complete=False, trusted_code_sha=None,
                      authenticity="unverified", status="unknown", merge_authorized=False)
         began = monotonic()

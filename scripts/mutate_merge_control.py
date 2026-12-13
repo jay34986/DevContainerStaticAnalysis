@@ -40,6 +40,14 @@ CASES = [
      '        require(item is issued[kind], "unissued")', "pass", "substitution[reuse]"),
     (CONTROL, 'and job["head_sha"] == commit\n                and ci.positive(job["run_attempt"]) == ci.positive(push["run_attempt"])',
      'and job["head_sha"] == commit', "push_checks[attempt]"),
+    ("delta_evidence", "build_opener(ManualRedirect)", "build_opener(ev.approval_evidence.jev.NoRedirect)", "delta_evidence:real_redirect_handler"),
+    ("read_probe", "expected != bool(page)", "False", "read_probe:missing_next"),
+    ("read_probe", '"sha256:" + hashlib.sha256(data).hexdigest() == meta["digest"]', "True", "read_probe:historical_corrupt"),
+    ("read_probe", "limit <= 60", "False", "read_probe:anonymous"),
+    ("read_probe", "self.more and len(page) != 10", "False", "read_probe:partial"),
+    (CONTROL, "identity not in lab.requests", "True", "request_once"),
+    (CONTROL, "confirm() == identity", "True", "request_rejected[changed]"),
+    (CONTROL, "start <= sent < start + timedelta(seconds=600)", "True", "request_rejected[expired]"),
 ]
 
 
