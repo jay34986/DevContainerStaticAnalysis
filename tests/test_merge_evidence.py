@@ -351,8 +351,11 @@ def test_never_authorize(row, monkeypatch, capsys):
     assert ev.main() == 0
     assert "dummy-private" not in capsys.readouterr().out
     assert row["gates"]["approval"]["status"] == row["gates"]["trusted_ci"]["status"] == "unknown"
+    gate = row["gates"]["vulnerability_delta"]
+    assert gate["status"] == "unknown" and gate["authenticity"] == "unverified"
+    assert "producer_receipts_required" in gate["uncertainty"]
     assert all(row["gates"][k]["status"] == "not_implemented"
-               for k in ("revalidation", "execution_safety", "vulnerability_delta"))
+               for k in ("revalidation", "execution_safety"))
     for gate in row["gates"].values():
         gate["status"] = "pass"
     assert not row["merge_authorized"] and not result["merge_authorized"]

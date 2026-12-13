@@ -50,7 +50,7 @@ def origins(artifact):
     return sorted(values)
 
 
-def read(folder, arch, subject):
+def read(folder, arch, subject, *, benchmark=True):
     evidence = folder / "evidence"
     meta = json.loads((evidence / "metadata.json").read_text())
     if meta["arch"] != arch or any(meta[key] != value for key, value in subject.items()):
@@ -59,6 +59,8 @@ def read(folder, arch, subject):
                  "evidence/native.json", "evidence/db.json",
                  "evidence/db.sha256", "evidence/syft.txt", "evidence/grype.txt", "evidence/table.txt",
                  "evidence/syft.yaml", "evidence/grype.yaml", "evidence/warm.log", "evidence/inventory.json", "evidence/acquired.txt"):
+        if not benchmark and name == "evidence/warm.log":
+            continue
         data = (folder / name).read_bytes()
         if not data or hashlib.sha256(data).hexdigest() != meta["hashes"][name]:
             raise ValueError(name)
@@ -106,7 +108,7 @@ def read(folder, arch, subject):
                    paths=len({path for _, path in locations}), components=len(components),
                    by_type=packages_by_type, raw=len(matches),
                    unique=len({m["vulnerability"]["id"] for m in matches}),
-                   pairs=len(findings), counts=counts, size=native["size"], warm=native["warm_seconds"])
+                   pairs=len(findings), counts=counts, size=native["size"], warm=native["warm_seconds"] if benchmark else None)
     packages = {"|".join((c.get("type", ""), c.get("group", ""), c["name"], c.get("version", ""))) for c in components}
     inventory = json.loads((evidence / "inventory.json").read_text())
     installed = {json.dumps([path, pkg]) for path, pkg in inventory.items()}
