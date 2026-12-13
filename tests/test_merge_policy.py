@@ -377,3 +377,43 @@ def test_reject_sensitive_cli(cli, exit_code, as_json, case, monkeypatch, capsys
         assert err and not out
     else:
         assert "merge_authorized=false" in out and "#1" not in out
+
+
+@pytest.mark.parametrize("cli", [t, mp])
+def test_linter_summary_uses_public_names(cli, monkeypatch):
+    # Track provenance even when an input string compares equal to a public label.
+    class ManifestName(str):
+        pass
+
+    dependency = t.dependency
+
+    def marked_dependency(*args):
+        dep = dependency(*args)
+        dep["name"] = ManifestName(dep["name"])
+        return dep
+
+    monkeypatch.setattr(t, "dependency", marked_dependency)
+    data = snapshot(group(secretlint="1.0.1", **{PRESET: "1.0.1", "secretlint-extra": "1.0.1"}))
+    if cli is mp:
+        row = mp.replay(data, NOW)["prs"][0]["triage"]
+    else:
+        row = t.classify(data, fixtures.POLICY)["prs"][0]
+    assert row["secretlint"] == [PRESET, "secretlint"]
+    assert all(type(name) is str for name in row["secretlint"])
+    assert row["secretlint_compatibility"] == "unverified"
+
+
+@pytest.mark.parametrize("cli,exit_code", [(t, 2), (mp, 1)])
+def test_public_package_still_checked_against_credentials(cli, exit_code, monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("GH_TOKEN", "ghp_DUMMY")
+    monkeypatch.setenv("GITHUB_TOKEN", PRESET)
+    target = tmp_path / "capture.json"
+    monkeypatch.setattr("sys.argv", ["cli", "--json"] + (["--snapshot-out", str(target)] if cli is t else []))
+    with patch.object(t, "collect", return_value=snapshot(group(**{PRESET: "1.0.1"}))):
+        assert cli.main() == exit_code
+    out, err = capsys.readouterr()
+    assert not err and PRESET not in out and not target.exists()
+    result = json.loads(out)
+    assert result["complete"] is False and not result.get("prs")
+    if cli is mp:
+        assert result["merge_authorized"] is False

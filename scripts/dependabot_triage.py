@@ -38,7 +38,7 @@ LINTERS = {
     "npm": {"markdownlint-cli2", "secretlint", "@secretlint/secretlint-rule-preset-recommend"},
     "pip": {"cfn-lint", "yamllint"},
 }
-SECRET_LINT = {"secretlint", "@secretlint/secretlint-rule-preset-recommend"}
+NPM_LINTER_GROUP = ("@secretlint/secretlint-rule-preset-recommend", "secretlint")
 DATA_ERRORS = (ReviewError, AttributeError, KeyError, TypeError, ValueError, RecursionError, yaml.YAMLError)
 CLI_ERRORS = (*DATA_ERRORS, OSError)
 
@@ -458,14 +458,16 @@ def analyze(row: dict, develop: str | None, tags: dict, policy: dict, global_err
         for dep in updates:
             dep["observed_application"] = dep["application"]
             dep["application"] = "unknown"
-    secret_lint = SECRET_LINT.intersection(dep["name"] for dep in updates if dep["ecosystem"] == "npm")
+    # Use manifest names only for membership. Emit canonical public labels in sorted order.
+    group_packages = [name for name in NPM_LINTER_GROUP
+                      if any(dep["ecosystem"] == "npm" and dep["name"] == name for dep in updates)]
     return {
         "pr": pr, "mergeability": mergeability,
         "comparison": {"origin_sha": row.get("origin_sha"), "reason": "merge_base_of_pr_base_and_head",
                        "head_sha": pr["head"]["sha"], "base_sha": pr["base"]["sha"], "develop_sha": develop},
         "files": row["files"], "dependencies": updates, "other_changes": extra,
-        "secretlint": sorted(secret_lint),
-        "secretlint_compatibility": "unverified" if secret_lint else None,
+        "secretlint": group_packages,
+        "secretlint_compatibility": "unverified" if group_packages else None,
         "complete": not errors, "uncertainty": sorted(set(errors)), "risk_reasons": sorted(reasons),
         "risk": "unknown" if errors else "human_review" if reasons else "further_evaluation",
         "application": application_state, "relationship": "none", "related_prs": [],
