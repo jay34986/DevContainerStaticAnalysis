@@ -112,3 +112,176 @@ def test_dispatch_permissions():
     checkout, probe = job["steps"]
     assert checkout["with"] == {"ref": "${{ github.sha }}", "persist-credentials": "false"}
     assert probe["env"]["GITHUB_TOKEN"] == "${{ github.token }}" and "secrets." not in workflow
+
+
+@pytest.fixture
+def probe(monkeypatch, tmp_path, capsys):
+    """Run the real policy, evidence observer and CLI over synthetic REST data."""
+    import test_merge_policy as mp
+
+    f = mp.fixtures
+    monkeypatch.setattr(f, "REPO", p.ev.t.REPOSITORY)
+    monkeypatch.setattr(f, "PR_BASE", f.DEVELOP)
+    path = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
+    monkeypatch.setenv("GITHUB_TOKEN", "never-print-credential")
+    monkeypatch.delenv("HISTORICAL", raising=False)
+    monkeypatch.setattr(p.ev.policy, "utcnow", lambda: mp.NOW)
+
+    def run(case="none"):
+        data = [f.npm(1)]
+        if case == "multiple":
+            data.append(f.evidence(3, f.PIP, "yamllint==1.0.0\n", "yamllint==1.0.1\n", "yamllint==1.0.0\n"))
+        if case == "excluded":
+            data[0]["pr"]["base"]["sha"] = "a" * 40
+        snapshot = mp.snapshot(*data)
+        monkeypatch.setattr(p.ev.t, "collect", lambda gh: snapshot)
+        original = p.ev.policy.collect_inventory
+
+        def collect(gh):
+            result, raw = original(gh)
+            if case == "unsafe":
+                row = result["prs"][0]
+                secret = "never-print-credential | <script> [url](https://evil/?sig=key)\n::warning::"
+                row["reasons"].append(secret)
+                row["triage"]["pr"]["html_url"] = secret
+                row["triage"]["dependencies"][0].update(name=secret, after={"version": secret})
+            return result, raw
+
+        monkeypatch.setattr(p.ev.policy, "collect_inventory", collect)
+        monkeypatch.setattr(p.ev.t, "listing", lambda gh: {d["pr"]["number"]: d["pr"] for d in data})
+        monkeypatch.setattr(p.ev.t, "branch_head", lambda gh: f.DEVELOP)
+        final = iter(["c" * 40, "c" * 40, "d" * 40])
+        merges = iter(["c" * 40, "d" * 40, "c" * 40])
+
+        def current(gh, row, develop):
+            if case == "late_change":
+                return next(final)
+            return next(merges) if case == "changed" else "c" * 40
+
+        monkeypatch.setattr(p.ev, "current", current)
+        monkeypatch.setattr(p.Reader, "pages", lambda *args: [])
+
+        def get(gh, endpoint):
+            if not endpoint:
+                return {"id": p.ev.ci.REPO_ID}
+            if case == "api":
+                raise p.Stopped("api_error")
+            if "artifacts" in endpoint:
+                return dict(total_count=0, artifacts=[])
+            assert "workflows/" in endpoint
+            if case == "expired":
+                monkeypatch.setattr(p.ev.policy, "utcnow", lambda: mp.NOW + p.ev.timedelta(seconds=600))
+            return dict(total_count=0, workflow_runs=[])
+
+        monkeypatch.setattr(p.Reader, "get", get)
+
+        def inspect(gh, target, paths, now):
+            if case == "ci_error":
+                raise p.api.AcquisitionError("never-print-credential")
+            if case == "ci_expired":
+                raise p.ev.ci.ExpiredRun("old")
+            if case in ("approval", "delta") or target["number"] == 3:
+                return dict(started_at=mp.NOW.isoformat(), run_id=123)
+            return p.ev.ci.run_inventory(gh, target)
+
+        monkeypatch.setattr(p.ev.ci, "inspect", inspect)
+        if case == "undated":
+            observe = p.ev.observe
+
+            def undated(gh, row, develop, start):
+                observe(gh, row, develop, start)
+                for kind in ("trusted_ci", "approval"):
+                    row["gates"][kind]["freshness"] = "unverified"
+
+            monkeypatch.setattr(p.ev, "observe", undated)
+        if case == "delta":
+            monkeypatch.setattr(p.ev.approval_evidence, "inspect", lambda *args: {"review": "current_head"})
+            monkeypatch.setattr(p.ev.ci, "artifact_metadata", lambda *args: {"id": 99})
+        status = p.main()
+        return status, json.loads(capsys.readouterr().out), path.read_text()
+
+    return run
+
+
+def test_missing_ci(probe):
+    status, stats, summary = probe()
+    assert status == 0 and stats["complete"] and stats["candidates"] == 1
+    row, = stats["prs"]
+    assert row["candidate_status"] == "candidate" and not row["merge_authorized"]
+    assert row["evidence"]["trusted_ci"]["structure"] == "missing"
+    assert row["evidence"]["trusted_ci"]["acquisition"] == "collected"
+    assert "trusted_ci `missing`" in summary
+
+
+def test_missing_approval(probe):
+    status, stats, summary = probe("approval")
+    assert status == 0 and stats["complete"]
+    gates = stats["prs"][0]["evidence"]
+    assert gates["approval"]["structure"] == "missing"
+    assert gates["trusted_ci"]["gap"] == "archive_missing"
+    assert "approval `missing`" in summary
+
+
+def test_missing_delta(probe):
+    status, stats, summary = probe("delta")
+    assert status == 0 and stats["complete"]
+    gates = stats["prs"][0]["evidence"]
+    assert gates["vulnerability_delta"]["acquisition"] == "incomplete"
+    assert "producer_receipts_required" in summary and "producer_unverified" in summary
+    assert all(g["status"] == "unknown" and g["authenticity"] == "unverified" for g in gates.values())
+
+
+def test_reports(probe):
+    status, stats, summary = probe("multiple")
+    assert status == 0 and stats["observed"] == stats["candidates"] == 2
+    assert [r["number"] for r in stats["prs"]] == [1, 3]
+    assert [r["evidence"]["trusted_ci"]["structure"] for r in stats["prs"]] == ["missing", "valid"]
+    assert "secretlint 1.0.0 → 1.0.1" in summary and "yamllint" in summary
+    assert "[#1]" in summary and "[#3]" in summary and "マージ不許可" in summary
+
+
+def test_zero_candidates(probe):
+    status, stats, summary = probe("excluded")
+    assert status == 0 and stats["complete"] and stats["candidates"] == 0
+    row, = stats["prs"]
+    assert row["base_sha"] != row["develop_sha"] and "base_mismatch" in row["reasons"]
+    assert "human_review" in summary and "base_mismatch" in summary and "no_runs" in summary
+
+
+@pytest.mark.parametrize("case", ["api", "ci_error", "changed", "late_change", "expired", "ci_expired"])
+def test_revalidate(probe, case):
+    status, stats, summary = probe(case)
+    assert status == 1 and not stats["complete"] and not stats["merge_authorized"]
+    assert "prs" not in stats and "再取得" in summary and "never-print" not in str(stats)
+
+
+def test_safe_output(probe):
+    status, stats, summary = probe("unsafe")
+    assert status == 0 and stats["complete"]
+    public = json.dumps(stats) + summary
+    assert f"https://github.com/{p.ev.t.REPOSITORY}/pull/1" in summary
+    for forbidden in ("never-print", "<script>", "evil", "sig=", "::warning::"):
+        assert forbidden not in public
+
+
+def test_undated_absence(probe):
+    status, stats, summary = probe("undated")
+    assert status == 0 and stats["complete"] and stats["freshness"] == "fresh"
+    for kind in ("trusted_ci", "approval"):
+        gate = stats["prs"][0]["evidence"][kind]
+        assert gate["freshness"] == "unverified" and gate["structure"] == "missing"
+        assert gate["status"] == "unknown"
+
+
+def test_change_signal(probe, monkeypatch):
+    # Isolate the observer warning even when another observation still looks current.
+    observe = p.ev.observe
+
+    def warn(gh, row, develop, start):
+        observe(gh, row, develop, start)
+        row["gates"]["approval"]["uncertainty"].append("pr_changed_or_unavailable")
+
+    monkeypatch.setattr(p.ev, "observe", warn)
+    status, stats, _ = probe()
+    assert status == 1 and stats["revalidation_required"] and not stats["complete"]

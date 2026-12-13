@@ -179,3 +179,44 @@ PR #233 過去値は通常経過199秒・runner 275秒、追加467秒・1296秒�
 
 Issue #218 は読取を部分統合、#204 は6ゲート維持・有効化保留。#236 は隔離設計のみ着手可能。
 所有者は保護と独立承認の成立性を先に判断し、候補数と人間対応時間が増えてから追加基盤を再評価する。
+
+## PR #237 独立レビュー対応
+
+ReadProbe の inventory JSON は計測値を維持し、全件再照合後にのみ prs を出す。
+Actions では同じ公開用データから Job Summary に PR 別の表を作る。
+候補は追加検証の対象であり、マージの推奨・許可を意味しない。
+
+| 層 | 読み方 |
+| --- | --- |
+| 全件取得 | complete と started_at / evaluated_at は一覧と取得窓の確認結果。0候補も成功し得る |
+| 候補 | merge_policy.collect_inventory の candidate_status と失敗した checks。全一致は policy_match |
+| 個別観測 | metadata は head の run 数、最新成果物数とレビュー数。候補外の証拠検証は not_evaluated |
+| 証拠 | acquisition は取得、structure は構造、freshness は証拠の有効性、gap は不足内容 |
+| 真正性・操作 | authenticity は unverified、証拠 status は unknown、merge_authorized は常に false |
+
+例えば隔離入力の PR 1 は secretlint 1.0.0 → 1.0.1、unapplied、candidate、policy_match。
+CI 未実行と承認なしは collected / missing、無い証拠の鮮度は unverified。
+差分は producer_receipts_required、署名済み発行記録の取得は incomplete のまま。
+個別の不足があっても、他の PR を含む取得結果を表示する。
+CI が valid でも ZIP や発行元を認証したことにはならない。
+
+API エラー・欠損・途中の対象変更・期限超過時は非ゼロ終了し、PR 一覧を公開しない。
+complete=false と revalidation_required=true を確認し、原因解消後に全件再取得する。
+過去 ZIP の任意試験は別 JSON で、失敗時はジョブも失敗する。
+公開出力では固定 repo と正整数からリンクを組み立て、SHA は検査し、表では head/base を12桁表示。
+依存は先頭5件と省略数に限定。固定名以外は ecosystem、数値3要素以外の版は ? とする。
+自由記述、原文の理由、本文、鍵、Jev 応答、ダウンロード URL は表にもログにも渡さない。
+
+修正後のローカル試験は1076件（追加14件）・97サブテスト成功、変異37/37検出。
+追加試験は tests/test_read_probe.py。正常な不足、複数件、公開範囲、取得エラーと変更を対照にする。
+既存31変異に加え、未取得証拠の過剰拒否、一覧の一部欠落、取得失敗の見逃し、自由記述公開、
+変更警告の無視、最終 merge 再照合の欠落を検査する。変更警告を消す変異は実際の変更対照だけでは
+後段が拒否して識別できず、警告単独の合成対照も追加した。
+
+### #236 で再判断する事項
+
+- simulate_diagnostic の missing=True は隔離試験入力。実運用では検証器自身が追加診断の必要性を判定する。
+- 実要求と run / attempt の因果関係を保証する契約が必要。時刻と ID 照合だけでは不十分。
+- 提出版 workflow_dispatch は既定枝掲載後に別途、実 token と Job Summary 表示を確認する。
+- 信頼済み実行環境、発行主体、実効保護、Jev 承認算入は未確立。引き続き実操作は保留。
+- 自動マージ可能な候補数、実際の人間作業負荷、費用対効果を測って #236 の実装範囲を再判断する。
