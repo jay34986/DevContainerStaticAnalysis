@@ -141,7 +141,7 @@ def main(root, output):
         files = run("git", "ls-tree", base, str(delta.CONFIG))
         config = json.loads(run("git", "show", base + ":" + str(delta.CONFIG)), object_pairs_hook=unique) if files else {
             "version": 1, "exceptions": []}
-        result = delta.evaluate(changes, config, json.loads(delta.CONFIG.read_bytes(), object_pairs_hook=unique), now())
+        result = delta.diagnostic(changes, config, json.loads(delta.CONFIG.read_bytes(), object_pairs_hook=unique))
         unchanged(db)
         print(result["outcome"], "authenticity unverified", "comparison", monotonic()-start)
         for name, report in reports.items():

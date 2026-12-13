@@ -213,7 +213,8 @@ def test_transport(monkeypatch):
             assert not opener.open.call_args.args[0].has_header("Authorization")
 
 
-def test_six_receipts(tmp_path, monkeypatch, api):
+@pytest.mark.parametrize("case", ["empty", "valid", "expired", "tampered", "missing_key", "wrong_target", "resolved"])
+def test_six_receipts(tmp_path, monkeypatch, api, case):
     """Exercise the protected adapter with a synthetic API and reduced #211 archives."""
     import shutil
     import test_native
@@ -224,12 +225,13 @@ def test_six_receipts(tmp_path, monkeypatch, api):
                pr=dict(base=dict(sha=fixtures.BASE), head=dict(sha=fixtures.HEAD))))
     target = e.ev.subject(row, fixtures.BASE, fixtures.MERGE)
     trees = dict(base=fixtures.BASE, merge=fixtures.HEAD)
-    config = e.ev.policy.read_json(e.delta.CONFIG)
+    config = dict(version=1, exceptions=[])
+    monkeypatch.setattr(e.delta, "CONFIG", tmp_path / "exceptions.json")
     info, archives = e.inventory(gh, target, NOW)
     normal = dict(info, run_id=234, tree_sha=trees["merge"], jobs={e.NORMAL_JOB: 999})
     regular = dict(archives["delta-merge-amd64"], id=200, run_id=234, name=e.NORMAL)
     result = tmp_path / "vulnerability-delta"
-    reports, changes = {}, []
+    reports = {}
     for name in [*archives, e.NORMAL]:
         if name == "vulnerability-delta":
             continue
@@ -244,25 +246,62 @@ def test_six_receipts(tmp_path, monkeypatch, api):
         if name == e.NORMAL:
             (folder / "evidence/warm.log").unlink()
             continue
-        output = result / name
-        output.mkdir(parents=True)
-        for file in ("sbom.json", "grype.json", "grype.sarif"):
-            shutil.copyfile(folder / file, output / file)
-        (output / "warnings.txt").write_text("")
         conditions = scan.compare_native.read(folder, cpu, subject)[0]
         native = json.loads((folder / "evidence/native.json").read_bytes())
-        grype = json.loads((folder / "grype.json").read_bytes())
-        rescan = dict(hashes={p.name: scan.sha256(p) for p in output.iterdir()},
-                      config=e.digest(grype["descriptor"]["configuration"]))
-        reports[name] = dict(subject=subject, settings=conditions[5:], hashes=meta["hashes"], rescan=rescan,
+        reports[name] = dict(subject=subject, settings=conditions[5:], hashes=meta["hashes"],
                              **{k: native[k] for k in ("observed", "resolved", "image")})
-        if side == "merge":
-            changes.extend(e.delta.compare(grype["matches"], grype["matches"], cpu))
+
+    # Exercise the workflow entry point with deterministic substitutes for Git,
+    # native collection, database import and the scanner binary.
+    grype = json.loads((tmp_path / "delta-base-amd64/grype.json").read_bytes())
     status = grype["descriptor"]["db"]["status"]
     db = dict(status=status, expanded="a"*64, distribution=dict(status="active", built=status["built"],
               schemaVersion=status["schemaVersion"], checksum="sha256:"+"b"*64))
-    doc = dict(e.delta.evaluate(changes, config, config, NOW), identity=target, rules=e.rules(config), db=db,
-               reports=reports, status="unknown", exceptions=e.digest(config))
+    approval_key = None
+    if case != "empty":
+        grype["matches"][0]["vulnerability"]["severity"] = "Critical"
+        signer = tmp_path / "owner"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", signer], check=True)
+        if case != "missing_key":
+            approval_key = " ".join(signer.with_suffix(".pub").read_text().split()[:2])
+        for cpu in e.delta.CPUS:
+            finding = e.delta.finding(grype["matches"][0], cpu)
+            body = dict(id=finding["id"], package=finding["package"], version=finding["version"],
+                        instance=e.digest(finding), reason="fixture", mitigation="isolated", approver="owner",
+                        approved_at="2026-12-12T00:00:00Z", expires_at=TIME if case == "expired" else END)
+            if case == "wrong_target":
+                body["package"] = "other"
+            item = json.loads(e.seal("vulnerability-exception", body, signer))
+            if case == "tampered":
+                item["body"]["reason"] = "modified"
+            config["exceptions"].append(item)
+
+    def rescan(folder, output, db, env, expected):
+        output.mkdir()
+        shutil.copyfile(folder / "sbom.json", output / "sbom.json")
+        data = deepcopy(grype)
+        sarif = json.loads((folder / "grype.sarif").read_bytes())
+        if case == "resolved" and folder.name.startswith("delta-merge-"):
+            data["matches"] = []
+            sarif["runs"][0]["results"] = []
+            sarif["runs"][0]["tool"]["driver"]["rules"] = []
+        (output / "grype.json").write_bytes(e.encode(data))
+        (output / "grype.sarif").write_bytes(e.encode(sarif))
+        (output / "warnings.txt").write_text("")
+        return data["matches"], dict(hashes={p.name: scan.sha256(p) for p in output.iterdir()},
+                                     config=e.digest(data["descriptor"]["configuration"]))
+
+    e.delta.CONFIG.write_bytes(e.encode(config))
+    monkeypatch.setattr(scan, "inputs", lambda root: reports)
+    monkeypatch.setattr(scan, "run", lambda *args: json.dumps(config))
+    monkeypatch.setattr(scan, "database", lambda *args: db)
+    monkeypatch.setattr(scan, "unchanged", lambda db: None)
+    monkeypatch.setattr(scan, "scan", rescan)
+    scan.main(tmp_path, result)
+    doc = json.loads((result / "delta.json").read_bytes())
+    assert doc["outcome"] == ("clear" if case == "resolved" else "review")
+    assert doc["candidates"] == [e.digest(item) for item in config["exceptions"]]
+    assert all(r["exception"] is None and r["original"] == r["action"] for r in doc["findings"])
     key = tmp_path / "key"
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
     public = " ".join(key.with_suffix(".pub").read_text().split()[:2])
@@ -274,9 +313,9 @@ def test_six_receipts(tmp_path, monkeypatch, api):
     gh.get.side_effect = lambda path: {"tree": {"sha": fixtures.BASE}} if path.startswith("git/") else original(path)
 
     def collect():
-        return e.verify(gh, row, fixtures.BASE, lambda i, limit: payloads[i], receipts, public, clock=lambda: NOW)
+        return e.verify(gh, row, fixtures.BASE, lambda i, limit: payloads[i], receipts, public, approval_key, clock=lambda: NOW)
 
-    for outcome in ("review", "clear"):
+    for outcome in (doc["outcome"], "clear" if doc["outcome"] == "review" else "review"):
         (result / "delta.json").write_bytes(e.encode(dict(doc, outcome=outcome)))
         for name, meta in {**archives, e.NORMAL: regular}.items():
             folder = tmp_path / name
@@ -291,8 +330,21 @@ def test_six_receipts(tmp_path, monkeypatch, api):
                 next(item for item in pages[2]["artifacts"] if item["name"] == name)["digest"] = meta["digest"]
             observation = e.binding(target, trees, config, normal if name == e.NORMAL else info, meta)
             receipts[name] = e.issue(observation, data, key, NOW)
-        if outcome == "review":
+        if outcome == doc["outcome"]:
+            if case in ("expired", "tampered", "missing_key", "wrong_target"):
+                with pytest.raises((ReviewError, ValueError)):
+                    collect()
+                continue
             record = collect()
+            report = json.loads(e.encode(record["details"]["report"]))
+            assert report["diagnostic"]["findings"] == doc["findings"]
+            assert report["outcome"] == ("review" if case == "empty" else "clear")
+            assert len(report["unused_exceptions"]) == (2 if case == "resolved" else 0)
+            for before, after in zip(doc["findings"], report["findings"], strict=True):
+                assert (before["base"], before["merge"]) == (after["base"], after["merge"])
+                assert bool(after["exception"]) == (case == "valid")
+                if case == "valid":
+                    assert after["original"] == "review" and after["action"] == "record"
             assert record["status"] == "unknown" and record["merge_authorized"] is False
             assert len(record["details"]["archive_observation"]["signatures"]) == 6
         else:

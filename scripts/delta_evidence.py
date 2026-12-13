@@ -162,10 +162,12 @@ def replay(root, target, trees, info, config, now, approval_key):
             scan.native_reports.verify_sarif(sarif, grype["matches"])
             pair.append(grype["matches"])
         changes.extend(delta.compare(*pair, cpu))
-    computed = delta.evaluate(changes, config, config, now, approval_key)
-    require(doc["exceptions"] == digest(config) and doc["status"] == "unknown"
+    computed = delta.diagnostic(changes, config, config)
+    require(doc["exceptions"] == digest(config) and doc["status"] == "unknown" and doc["authenticity"] == "unverified"
             and all(encode(doc[k]) == encode(v) for k, v in computed.items()), "decision")
-    return doc
+    # Never compare an approval-adjusted result against an unprivileged producer.
+    evaluated = delta.evaluate(changes, config, config, now, approval_key)
+    return dict(doc, **evaluated, diagnostic=computed)
 
 
 def verify(gh, row, develop, download, receipts, key, approval_key=None, clock=ev.policy.utcnow):
@@ -202,7 +204,7 @@ def verify(gh, row, develop, download, receipts, key, approval_key=None, clock=e
     expiry = min(start + timedelta(seconds=600), timestamp(regular["expires_at"]), timestamp(doc["db"]["status"]["built"]) + timedelta(hours=48),
                  *(timestamp(r["started_at"]) + timedelta(hours=24) for r in (info, normal)),
                  *(timestamp(a["expires_at"]) for a in archives.values()),
-                 *(timestamp(r["exception"]["expires_at"]) for r in doc["findings"] if r["exception"]))
+                 *(timestamp(item["body"]["expires_at"]) for item in config["exceptions"]))
     record = dict(target, kind="vulnerability_delta", status="unknown", acquisition="collected", structure="valid",
                   authenticity="unverified", freshness="current", source="github_rest", method="read_only",
                   verifier="scripts.merge_evidence", acquired_at=start.isoformat(), verified_at=verified.isoformat(),
