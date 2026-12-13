@@ -1,6 +1,8 @@
 """Synthetic runtime, CI, scan verifier and GitHub responses. Real Jev crypto and ledger."""
 
 from copy import deepcopy
+from dataclasses import replace
+import sys
 from datetime import timedelta
 import sqlite3
 import subprocess
@@ -23,8 +25,16 @@ def observer(tmp_path_factory):
     return key
 
 
+@pytest.fixture(scope="module")
+def push_steps():
+    names = {**c.ci.JOBS, **{n: k for k, names in c.ci.OPTIONAL.items() for n in names}}
+    names["Publish Grype SARIF on develop"] = "publish-sarif"
+    return {name: [dict(name=step, status="completed", conclusion="success")
+                   for step in c.ci.steps_for(logical, NEW, push_job=name)] for name, logical in names.items()}
+
+
 @pytest.fixture
-def lab(keys, monkeypatch, observer):
+def lab(keys, monkeypatch, observer, push_steps):
     f = fixture.Flow(keys, monkeypatch, True, defer=True)
     ledger = e.Ledger(sqlite3.connect(":memory:"))
     ledger.initialize()
@@ -40,16 +50,25 @@ def lab(keys, monkeypatch, observer):
                         strict=True, pull_request=True, dismiss_stale=True, independent_review=True,
                         no_force=True, no_delete=True, available=True, read_only_verifier=True, isolated=True)
     s.responses = dict(approve=f.review, merge=dict(merged=True, sha=NEW))
-    s.pushes = [dict(f.run, workflow_id=c.ci.WORKFLOW_ID, path=c.ci.PATH, event="push", head_sha=NEW)]
+    s.pushes = [dict(f.run, check_suite_id=23, workflow_id=c.ci.WORKFLOW_ID, path=c.ci.PATH, event="push", head_sha=NEW)]
     s.jobs = {name: dict(f.job, name=name, head_sha=NEW) for name in set(c.ci.JOBS).union(*c.ci.OPTIONAL.values())}
-    for i, job in enumerate(s.jobs.values(), 1):
-        job["id"] = i
+    producer = dict(head_sha=NEW, app=dict(id=c.ci.APP_ID, slug="github-actions"), status="completed",
+                    conclusion="success")
+    s.suite = dict(deepcopy(producer), id=23, repository=dict(id=c.ci.REPO_ID))
+    s.checks = {}
+    for i, name in enumerate(sorted(s.jobs), 1):
+        s.jobs[name].update(id=i, steps=deepcopy(push_steps[name]), check_run_url=f"{c.ci.API}/check-runs/{i}")
+        s.checks[i] = dict(deepcopy(producer), id=i, name=name, check_suite=dict(id=23))
     s.archives = {}
     s.fixture = f
     original = f.gh.get.side_effect
 
     def read(path):
         if len(s.calls) == 2:
+            if path == "check-suites/23":
+                return s.suite
+            if path.startswith("check-runs/"):
+                return s.checks[int(path.split("/")[-1])]
             if path == "pulls/190":
                 return dict(merged=True, merge_commit_sha=NEW, head=dict(sha=HEAD), base=dict(ref="develop"))
             if path == f"git/commits/{NEW}":
@@ -155,6 +174,9 @@ def test_post(lab, case):
         lab.commit_tree = NEW
     elif case == "job":
         lab.jobs["PR Validation Gate"]["conclusion"] = "failure"
+        next(x for x in lab.checks.values() if x["name"] == "PR Validation Gate")["conclusion"] = "failure"
+    elif case == "in_progress":
+        lab.pushes[0].update(status="in_progress", conclusion=None)
     elif case == "missing":
         lab.pushes.clear()
     else:
@@ -163,6 +185,9 @@ def test_post(lab, case):
         c.simulate(lab, 190)
     assert lab.stopped and len(lab.calls) == 2
     assert lab.ledger.db.execute("SELECT state FROM executions").fetchone() == ("monitoring",)
+    if case != "job":
+        assert lab.alerts[-1][1] == {"tree": "subject_mismatch", "missing": "not_started",
+                                     "in_progress": "running"}.get(case, case)
 
 
 @pytest.mark.parametrize("case", ["base", "dismiss", "stop", "counted", "expiry"])
@@ -209,16 +234,16 @@ def test_risk(lab, issue):
 def test_gate(lab, monkeypatch, gate, bad):
     check = c.check_gates
 
-    def inject(items, identity, now):
+    def inject(items, identity, now, issued):
         if bad == "missing":
             del items[gate]
         elif bad == "expired":
-            items[gate] = c.Observation(identity, START, now)
+            items[gate] = replace(items[gate], expires=now)
         elif bad == "mixed":
-            items[gate] = c.Observation("other", START, NOW + e.TTL)
+            items[gate] = replace(items[gate], identity="other")
         else:
             items[gate] = bad
-        return check(items, identity, now)
+        return check(items, identity, now, issued)
 
     monkeypatch.setattr(c, "check_gates", inject)
     with pytest.raises(e.jev.ReviewError, match="mandatory" if bad == "missing" else "gate_identity"):
@@ -250,6 +275,7 @@ def test_dry(lab, monkeypatch):
     monkeypatch.setattr(c.ev.t, "ReadOnlyGitHub", lambda *a, **kw: lab.gh)
     result = c.dry_run()
     assert not result["merge_authorized"] and not lab.calls
+    assert result["trusted_code_sha"] is None
 
 
 @pytest.mark.parametrize("action", ["approve", "merge"])
@@ -308,3 +334,221 @@ def test_crash(lab):
     with pytest.raises(e.jev.ReviewError, match="blocked"):
         c.simulate(restarted, 191)
     assert len(lab.calls) == 1 and not restarted.calls
+
+
+@pytest.mark.parametrize("case", ["reuse", "share", "replace", "verifier", "kind", "pass"])
+def test_substitution(lab, monkeypatch, case):
+    check = c.check_gates
+
+    def inject(items, identity, now, issued):
+        assert len({item.evidence_digest for item in items.values()}) == 6
+        original = items["approval"]
+        if case == "reuse":
+            items["approval"] = items["trusted_ci"]
+        elif case == "share":
+            items["approval"] = replace(original, evidence_digest=items["trusted_ci"].evidence_digest)
+        elif case == "replace":
+            items["approval"] = replace(original, evidence_digest="0" * 64)
+        elif case == "pass":
+            items["approval"] = dict(status="pass", identity=identity)
+        else:
+            items["approval"] = replace(original, **{case: getattr(items["trusted_ci"], case)})
+        return check(items, identity, now, issued)
+
+    monkeypatch.setattr(c, "check_gates", inject)
+    reason = {"replace": "unissued", "share": "unissued", "pass": "gate_identity"}.get(case, "gate_verifier")
+    with pytest.raises(e.jev.ReviewError, match=reason):
+        c.simulate(lab, 190)
+    assert [call[0] for call in lab.calls] == ["approve"]
+
+
+def test_no_issuance(lab, monkeypatch):
+    issued = []
+    original = c._Attempt.record
+
+    def record(self, kind, *args):
+        original(self, kind, *args)
+        issued.append(kind)
+
+    monkeypatch.setattr(c._Attempt, "record", record)
+    verify = e.verify
+    count = 0
+
+    def fail_last(*args):
+        nonlocal count
+        count += 1
+        return verify(*args) if count == 1 else dict(correspondence="unknown", status="pass")
+
+    monkeypatch.setattr(e, "verify", fail_last)
+    with pytest.raises(e.jev.ReviewError, match="review_changed"):
+        c.simulate(lab, 190)
+    assert issued == ["candidate_policy", "trusted_ci", "vulnerability_delta"]
+    assert len(lab.calls) == 1
+
+
+@pytest.mark.parametrize("case", ["revoked", "unknown", "expired", "head", "base", "develop", "merge",
+                                  "off", "stop", "execution", "binding"])
+def test_last_send(lab, monkeypatch, case):
+    transition = c.transition
+
+    def race(db, op, before, after, now):
+        transition(db, op, before, after, now)
+        if after != "approve_pending":
+            return
+        evidence, = db.execute("SELECT evidence FROM attempts WHERE state='pending'").fetchone()
+        if case == "revoked":
+            lab.ledger.revoke(evidence)
+        elif case == "unknown":
+            lab.ledger.uncertain(evidence)
+        elif case == "expired":
+            lab.clock = lambda: START + e.TTL
+        elif case == "execution":
+            with db:
+                db.execute("UPDATE executions SET state='blocked'")
+        elif case == "binding":
+            lab.tree = NEW
+        elif case == "off":
+            lab.mode = "off"
+        elif case == "stop":
+            lab.stopped = True
+        elif case == "develop":
+            lab.fixture.api["git/ref/heads/develop"]["object"]["sha"] = NEW
+        elif case == "merge":
+            lab.fixture.api["pulls/190"]["merge_commit_sha"] = NEW
+        else:
+            lab.fixture.api["pulls/190"][case]["sha"] = NEW
+
+    monkeypatch.setattr(c, "transition", race)
+    with pytest.raises(e.jev.ReviewError):
+        c.simulate(lab, 190)
+    assert lab.stopped and lab.calls == []
+
+
+@pytest.fixture
+def database(lab, tmp_path):
+    path = tmp_path / "ledger.db"
+    lab.ledger.db.close()
+    lab.ledger = e.Ledger(sqlite3.connect(path))
+    lab.ledger.initialize()
+    c.Simulation(lab.ledger, initialize=True)
+    yield path
+    lab.ledger.db.close()
+
+
+@pytest.mark.parametrize("action", ["approve", "merge"])
+def test_reopen(lab, database, action):
+    lab.responses[action] = None
+    with pytest.raises(TimeoutError):
+        c.simulate(lab, 190)
+    lab.ledger.db.close()
+    lab.ledger = e.Ledger(sqlite3.connect(database))
+    with pytest.raises(e.jev.ReviewError, match="existing_ledger"):
+        lab.ledger.initialize()
+    with pytest.raises(sqlite3.OperationalError, match="already exists"):
+        c.Simulation(lab.ledger, initialize=True)
+    db = lab.ledger.db
+    state = action + "_pending"
+    assert db.execute("SELECT state FROM executions").fetchall() == [(state,)]
+    assert db.execute("SELECT state FROM audit ORDER BY rowid DESC LIMIT 1").fetchone() == (state,)
+    assert db.execute("SELECT state FROM attempts").fetchone() == (("unknown" if action == "approve" else "bound"),)
+    lab.stopped = False
+    for number in (190, 191):
+        if number == 191:
+            lab.fixture.api["git/ref/heads/develop"]["object"]["sha"] = NEW
+            lab.fixture.api["pulls/190"]["base"]["sha"] = NEW
+        with pytest.raises(e.jev.ReviewError, match="blocked"):
+            c.simulate(lab, number)
+    assert len(lab.calls) == (1 if action == "approve" else 2)
+
+
+def test_connections(lab, database):
+    first = lab.ledger.db
+    second = sqlite3.connect(database, timeout=0)
+    try:
+        with first:
+            first.execute("INSERT INTO executions VALUES('first','checking')")
+            with pytest.raises(sqlite3.OperationalError, match="locked"), second:
+                second.execute("INSERT INTO executions VALUES('second','checking')")
+        with pytest.raises(sqlite3.IntegrityError), second:
+            second.execute("INSERT INTO executions VALUES('second','checking')")
+        c.transition(first, "first", "checking", "approve_reserved", START)
+        first.execute("""CREATE TRIGGER broken BEFORE INSERT ON audit
+                       BEGIN SELECT RAISE(ABORT, 'disk'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="disk"):
+            c.transition(second, "first", "approve_reserved", "approve_pending", NOW)
+        assert first.execute("SELECT state FROM executions").fetchall() == [("approve_reserved",)]
+        assert first.execute("SELECT state FROM audit").fetchall() == [("approve_reserved",)]
+        assert not lab.calls
+    finally:
+        second.close()
+
+
+def test_subprocess(lab, database):
+    lab.ledger.db.close()
+    child = subprocess.run([sys.executable, "-B", "-c", """
+import os, sqlite3, sys
+from datetime import datetime, timezone
+from scripts.merge_control import transition
+db = sqlite3.connect(sys.argv[1])
+with db:
+    db.execute("INSERT INTO executions VALUES('child','merge_reserved')")
+transition(db, "child", "merge_reserved", "merge_pending", datetime.now(timezone.utc))
+os._exit(37)
+""", str(database)])
+    assert child.returncode == 37
+    lab.ledger = e.Ledger(sqlite3.connect(database))
+    assert lab.ledger.db.execute("SELECT state FROM audit").fetchall() == [("merge_pending",)]
+    with pytest.raises(e.jev.ReviewError, match="blocked"):
+        c.simulate(lab, 191)
+    assert not lab.calls
+
+
+@pytest.mark.parametrize("case", ["suite", "producer", "attempt", "step", "time", "workflow", "sha", "expired"])
+def test_push_checks(lab, case):
+    job = lab.jobs["PR Validation Gate"]
+    if case == "suite":
+        lab.suite["repository"]["id"] = 1
+    elif case == "producer":
+        lab.checks[1]["app"]["id"] = 1
+    elif case == "attempt":
+        job["run_attempt"] += 1
+    elif case == "step":
+        job["steps"][0]["conclusion"] = "skipped"
+    elif case == "time":
+        job["completed_at"] = (NOW + e.TTL).isoformat()
+    elif case == "workflow":
+        lab.pushes[0]["path"] = "other"
+    elif case == "sha":
+        lab.pushes[0]["head_sha"] = HEAD
+    else:
+        lab.pushes[0]["run_started_at"] = (NOW - timedelta(hours=24)).isoformat()
+    with pytest.raises(e.jev.ReviewError):
+        c.simulate(lab, 190)
+    assert lab.stopped and len(lab.calls) == 2
+    if case in {"workflow", "sha", "expired"}:
+        assert lab.alerts[-1][1] == ("expired" if case == "expired" else "subject_mismatch")
+
+
+def test_shared_source(lab, monkeypatch):
+    record = c._Attempt.record
+    captured = {}
+
+    def substitute(self, kind, identity, result, *times):
+        if kind == "trusted_ci":
+            captured["ci"] = deepcopy(result)
+        if kind == "approval":
+            result = captured["ci"]
+        record(self, kind, identity, result, *times)
+
+    monkeypatch.setattr(c._Attempt, "record", substitute)
+    with pytest.raises(e.jev.ReviewError, match="shared_evidence"):
+        c.simulate(lab, 190)
+    assert len(lab.calls) == 1
+
+
+def test_external_registry(lab):
+    fake = {gate: c.Observation(gate, HEAD, c.VERIFIERS[gate], e.digest(gate), START, NOW, NOW + e.TTL)
+            for gate in c.GATES}
+    with pytest.raises(e.jev.ReviewError, match="unissued"):
+        c.check_gates(fake, HEAD, NOW, fake)
+    assert not lab.calls

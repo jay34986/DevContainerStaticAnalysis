@@ -10,8 +10,8 @@ from tempfile import TemporaryDirectory
 CONTROL = "merge_control"
 CASES = [
     (CONTROL, "set(observations) == GATES", "True", "gate[missing-approval]"),
-    (CONTROL, "for item in observations.values():",
-     'for item in list(observations.values()):\n        if item == "unknown":\n'
+    (CONTROL, "for kind, item in observations.items():",
+     'for kind, item in list(observations.items()):\n        if item == "unknown":\n'
      '            del observations["approval"]\n            continue', "gate[unknown-approval]"),
     ("merge_evidence", 'record["status"] == "unknown"', "True", "invalid[pass]"),
     (CONTROL, 'lab.code == target["develop_sha"] and ', "", "invalid[code]"),
@@ -21,7 +21,7 @@ CASES = [
     (CONTROL, 'set(details["archive_observation"]["signatures"]) == set(delta.JOBS) | {delta.NORMAL}',
      "True", "invalid[cpu]"),
     (CONTROL, "until = witness(lab, identity, details, now)", "until = start + timedelta(hours=1)", "invalid[witness]"),
-    (CONTROL, "item.acquired <= now < item.expires", "True", "gate[expired-approval]"),
+    (CONTROL, "item.acquired <= item.verified <= now < item.expires", "True", "gate[expired-approval]"),
     (CONTROL, "lab.ledger.start(body, lab.clock())", "pass", "success"),
     (CONTROL, 'lab.mode == "isolated"', 'lab.mode in ("isolated", "dry_run")', "disabled[dry_run]"),
     (CONTROL, 'lab.mode == "isolated"', 'lab.mode in ("isolated", "off")', "disabled[off]"),
@@ -31,6 +31,15 @@ CASES = [
      "timeout[merge]"),
     (CONTROL, "CREATE UNIQUE INDEX one_execution", "CREATE INDEX one_execution", "lock"),
     (CONTROL, 'job["conclusion"] == "success"', "True", "post[job]"),
+    (CONTROL, "item.kind == kind and item.verifier == VERIFIERS[kind]", "True", "substitution[reuse]"),
+    (CONTROL, "lab.ledger.pending(body, lab.clock())\n    controls(lab)", "pass\n    controls(lab)", "last_send[revoked]"),
+    (CONTROL, 'require(not db.execute("SELECT 1 FROM executions', 'require(True or not db.execute("SELECT 1 FROM executions',
+     "reopen[approve]"),
+    (CONTROL, 'require(item is issued[kind], "unissued")', "pass", "substitution[replace]"),
+    (CONTROL, 'require(item.kind == kind and item.verifier == VERIFIERS[kind], "gate_verifier")\n'
+     '        require(item is issued[kind], "unissued")', "pass", "substitution[reuse]"),
+    (CONTROL, 'and job["head_sha"] == commit\n                and ci.positive(job["run_attempt"]) == ci.positive(push["run_attempt"])',
+     'and job["head_sha"] == commit', "push_checks[attempt]"),
 ]
 
 

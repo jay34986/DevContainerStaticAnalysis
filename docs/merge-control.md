@@ -183,7 +183,7 @@ python -B -m pytest tests/test_merge_control.py
 python -B -m scripts.mutate_merge_control
 ```
 
-Docker-free 1005件、97サブテスト成功。追加87件。test_success は一時鍵と模擬 API で承認1、マージ1。
+初回提出時の Docker-free 1005件、97サブテスト成功。追加87件。test_success は一時鍵と模擬 API で承認1、マージ1。
 単発の関数累積時間は全体68.17ms、候補評価9.85、evidence 22.20、issue 4.99、prepare 5.53、
 bind 8.21、verify 24.55、遷移0.09、ゲート照合0.01ms。入れ子を含む。実モデル・runner 費用は未測定。
 Issue #225、#226、#217 の test_risk は合成対照。test_ledger は実測 TSV の縮小再生。
@@ -197,7 +197,7 @@ Issue #225、#226、#217 の test_risk は合成対照。test_ledger は実測 T
 | 2 | unknown 許容 | gate unknown | AM |
 | 3 | pass 取込 | invalid pass | AM |
 | 4 | コード照合なし | invalid code | なし |
-| 5 | 対象混在 | gate mixed | AM |
+| 5 | 対象混在 | gate mixed | A |
 | 6 | 成功 run だけ選択 | latest failed | なし |
 | 7 | CPU 集合無視 | invalid cpu | なし |
 | 8 | 観測署名省略 | invalid witness | AM |
@@ -210,3 +210,73 @@ Issue #225、#226、#217 の test_risk は合成対照。test_ledger は実測 T
 | 15 | 不明時再送 | timeout merge | AMM |
 | 16 | 一意制約削除 | lock | なし |
 | 17 | job 結果無視 | post job | AM |
+| 18 | 種別・検証器照合なし | substitution reuse | A |
+| 19 | 送信直前 pending 省略 | last_send revoked | A |
+| 20 | 再接続時の未完了照会なし | reopen approve | A |
+| 21 | 発行記録照合なし | substitution replace | AM |
+| 22 | 種別・発行記録の照合ブロック省略 | substitution reuse | AM |
+| 23 | push attempt 不問 | push_checks attempt | AM |
+
+### PR 234 独立レビュー後の検証
+
+対象は初回 head `89c2de8adf6f709cfffa3d6434097f12e84394df`。追加32件、統合計119件。Docker-free 1037件と97サブテスト成功。
+変異1–17を再実行し、18–23を追加。23件とも終了1、各1件失敗、外部書き込み0。
+表の呼出列は変異を入れた場合のみ。5は初回 AM から A に変化し、試行内の発行記録照合でも停止した。
+
+- 18は別ゲートからの流用を発行記録で拒否。20は最初の承認後に再接続し、事前照会を抜くと DB 制約で停止。
+  いずれも個別検査の欠落を検出し、誤マージ・再送はない。9も後段で停止する。
+- 19は失効した承認の模擬送信が発生。21、22は差し替え・流用で模擬マージまで進んだ。
+  23は正常な模擬マージ後に異なる attempt を誤受理。試験で各障害を検出した。提出コードではすべて拒否する。
+- 実行時間の比較には初回の測定値を流用しない。最新試験は上記コマンドで再実行できる。
+
+### 証拠発行と承認の境界
+
+最終検証ごとに空の _Attempt を作る。候補の全件再計算、通常 CI、差分・観測署名を照合してから
+triage、CI 詳細、差分詳細の各 digest を記録する。最新 review と算入の確認後に評価 ID・署名済み対応証拠・
+検証結果、直前の対象再取得後に対象と identity、controls 後に操作 ID と保護状態をそれぞれ記録する。
+同一内容の重複発行を拒否する。各 Observation は種別、検証器、対象、証拠 digest、取得・検証・期限を保持する。
+check_gates は必須集合、時系列、検証器と種別、同一試行で発行されたオブジェクトであることを検査する。
+外部の pass、辞書、別ゲート、コピーで置換できない。Python 内部の信頼済み呼出順を前提とする隔離試験であり、
+同一プロセス内の悪意あるコードや実環境の発行者を認証する仕組みは未確立。dry-run の trusted_code_sha は null。
+
+承認は start と最初の pending 確認後、send が approve_pending を監査とともにコミットする。
+対象と評価 ID、tree、最新 PR・head/base/develop/merge、Jev の操作・試行 ID、pending、失効、期限を再照会し、
+モード、停止、保護、実行予約と最短期限を再確認する。送信直前の11異常対照で模擬承認0、マージ0。
+ローカル確定と API は分散トランザクションにならず、照会から送信の間の変更には外部排他と配備側の制御が必要。
+
+### ファイル SQLite の実測
+
+一時 DB で次の4件を単独実行し合計0.51秒。各時間は pytest の call でセットアップを除く。
+
+```bash
+python -B -m pytest tests/test_merge_control.py -k 'reopen or connections or subprocess' --durations=0
+```
+
+| 試験 | 秒 | 結果 |
+| --- | ---: | --- |
+| approve_pending | 0.04 | 承認1、マージ0。再接続後の追加0 |
+| merge_pending | 0.07 | 承認1、マージ1。再接続後の追加0 |
+| 2接続 | <0.005 | 書込中は locked、確定後は一意制約。監査失敗時は遷移も取消 |
+| 子プロセス | 0.11 | 確定後 os._exit(37)。親で merge_pending と監査を確認、送信0 |
+
+両 pending で DB を閉じて再接続し、初期化の再試行が失敗しても状態が残ること、同一 PR と別 PR・
+更新 base が入口で拒否されることを確認。子プロセスは遷移の永続化だけを試験した。
+電源断、ストレージ障害、複数ホスト、外部永続化、DB 巻き戻し検出は未検証。
+
+### マージ後確認の状態
+
+push は #216 と verify_checks を共有する。suite、GitHub Actions producer、check と job の対応、
+時刻、attempt を照合する。PR の変更パス判定と異なり、push は全11ジョブを必須とし、ローカル定義の
+step 名と順序・成功を確認する。PR 専用 README 分類 step は push の必須集合から除く。
+実行時にロードされた workflow の真正性、実 checkout の独立観測は未確立。
+
+| 状態 | 観測 |
+| --- | --- |
+| not_started / running | run 未登録・待機中 / 実行中 |
+| failure / cancelled / skipped | 最新 run の失敗・取消・省略 |
+| timed_out / expired | GitHub の時間切れ / 24時間境界以降 |
+| subject_mismatch / future | 対象不一致 / 未来時刻 |
+| その他の検証エラー | 証拠不足、署名元・job・step・check の不整合等 |
+
+成功以外は monitoring を保持して停止し、後続候補に進まない。未開始の待機期限設定、再ポーリング、
+監視 workflow、実通知は後続作業。run 未登録だけから期限超過を推定しない。
