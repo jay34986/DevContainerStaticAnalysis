@@ -94,7 +94,7 @@ def historical(gh):
 
 def main():
     failed = False
-    for task in (historical,):
+    for task in (inventory, historical):
         stats = dict(probe=task.__name__, calls=0, complete=False, trusted_code_sha=None,
                      authenticity="unverified", status="unknown", merge_authorized=False)
         began = monotonic()
