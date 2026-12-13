@@ -206,12 +206,12 @@ def main():
             triage.require(args.at is None and args.kind is None, "Replay options require a snapshot")
             result = collect()
         output = json.dumps(result, sort_keys=True) if args.json else render(result)
-        for key in ("GH_TOKEN", "GITHUB_TOKEN"):
-            secret = os.getenv(key)
-            if secret and json.dumps(secret)[1:-1] in output:
-                raise triage.ReviewError("Unsafe output")
-    except (*triage.CLI_ERRORS, OverflowError):
-        result = {"complete": False, "merge_authorized": False, "errors": ["invalid_input_policy_or_collection"]}
+        triage.require_safe_output(output)
+    except Exception as exc:
+        # Only fixed failure codes may leave the CLI on an exception.
+        code = ("invalid_input_policy_or_collection" if isinstance(exc, (*triage.CLI_ERRORS, OverflowError))
+                else "unexpected_policy_failure")
+        result = {"complete": False, "merge_authorized": False, "errors": [code]}
         output = json.dumps(result) if args.json else render(result)
     print(output)
     return 0 if result["complete"] else 1

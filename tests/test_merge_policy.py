@@ -1,6 +1,7 @@
 """Exercise policy with real #203 classification and offline GitHub responses."""
 
 import json
+import urllib.parse
 from unittest.mock import patch
 
 import pytest
@@ -301,3 +302,78 @@ def test_cli_replay(tmp_path, monkeypatch, capsys):
         assert mp.main() == 0
     out = capsys.readouterr().out
     assert "fixture" in out and "revalidate" in out and "approval=not_implemented" in out
+
+
+@pytest.mark.parametrize("cli", [t, mp])
+@pytest.mark.parametrize("as_json", [False, True])
+@pytest.mark.parametrize("primary,secondary", [
+    (None, None), ("", ""), ("ghp_DUMMY1", None), (None, "ghp_DUMMY2"),
+    ("ghp_DUMMY1", "ghp_DUMMY1"), ("ghp_DUMMY1", "ghp_DUMMY2"),
+])
+def test_clean_cli_credentials(cli, as_json, primary, secondary, monkeypatch, capsys):
+    for key, value in (("GH_TOKEN", primary), ("GITHUB_TOKEN", secondary)):
+        if value is None:
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, value)
+    monkeypatch.setattr("sys.argv", ["cli"] + (["--json"] if as_json else []))
+    data = snapshot(fixtures.npm(1))
+    with patch.object(t, "collect", return_value=data) as collect:
+        assert cli.main() == 0
+    assert collect.call_args.args[0].token == (primary or secondary or "")
+    out, err = capsys.readouterr()
+    assert not err and "ghp_DUMMY" not in out
+    if as_json:
+        result = json.loads(out)
+        assert result["complete"] and len(result["prs"]) == 1
+        if cli is mp:
+            assert result["merge_authorized"] is False
+    else:
+        assert "#1" in out
+
+
+@pytest.mark.parametrize("cli,exit_code", [(t, 2), (mp, 1)])
+@pytest.mark.parametrize("as_json", [False, True])
+@pytest.mark.parametrize("case", ["primary", "secondary", "overlap", "escaped", "url", "review", "unexpected"])
+def test_reject_sensitive_cli(cli, exit_code, as_json, case, monkeypatch, capsys, tmp_path):
+    primary, secondary = "ghp_DUMMY1", "ghp_DUMMY2"
+    if case == "overlap":
+        secondary = primary + "Suffix"
+    if case in ("escaped", "url"):
+        secondary = 'dummy"\\\n雪\x01 /'
+    monkeypatch.setenv("GH_TOKEN", primary)
+    monkeypatch.setenv("GITHUB_TOKEN", secondary)
+    argv = ["cli"] + (["--json"] if as_json else [])
+    if case in ("review", "unexpected"):
+        error = t.ReviewError if case == "review" else RuntimeError
+        source = patch.object(t, "collect", side_effect=error(secondary))
+    else:
+        value = primary if case == "primary" else secondary
+        if case == "escaped":
+            value = json.dumps(value)[1:-1]
+        elif case == "url":
+            value = urllib.parse.quote(value, safe="")
+        row = fixtures.npm(1)
+        row["files"].append(fixtures.file(f"notes/{value}-{value}.txt"))
+        row["pr"]["changed_files"] = 2
+        path = tmp_path / "input.json"
+        path.write_text(json.dumps(snapshot(row)))
+        argv.extend(["--snapshot-in", str(path)])
+        source = patch.object(t, "collect", side_effect=AssertionError("offline only"))
+    monkeypatch.setattr("sys.argv", argv)
+    with source as collect:
+        code = cli.main()
+    out, err = capsys.readouterr()
+    assert "DUMMY" not in out + err and "dummy" not in out + err
+    assert "Suffix" not in out + err and "Traceback" not in out + err
+    assert code == exit_code
+    assert collect.call_count == int(case in ("review", "unexpected"))
+    if as_json:
+        result = json.loads(out)
+        assert not err and result["complete"] is False and not result.get("prs")
+        if cli is mp:
+            assert result["merge_authorized"] is False
+    elif cli is t:
+        assert err and not out
+    else:
+        assert "merge_authorized=false" in out and "#1" not in out

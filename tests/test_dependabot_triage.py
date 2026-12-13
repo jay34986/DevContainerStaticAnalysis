@@ -731,3 +731,32 @@ def test_snapshot_export_protects_configured_credentials(credential_inside, monk
     else:
         assert target.stat().st_mode & 0o777 == 0o600
         assert json.loads(target.read_text()) == data
+
+
+@pytest.mark.parametrize("case", ["irrelevant", "ref", "manifest", "error"])
+def test_cli_api_boundary(case, tmp_path, monkeypatch, capsys):
+    api = Api()
+    credential = 'synthetic"\\\n雪\x01' if case == "manifest" else "ghp_SYNTHETIC_VALUE"
+    monkeypatch.setenv("GH_TOKEN", credential)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    for pr in [*api.listed, *api.final]:
+        pr.update(title=credential, body=credential)
+        if case == "ref":
+            pr["head"]["ref"] = "updates/" + credential
+    if case == "manifest":
+        api.texts[HEAD] = json.dumps({"dependencies": {"secretlint": "1.0.1"}, "note": credential})
+    if case == "error":
+        api.fail["pulls/1"] = triage.ReviewError(credential)
+    target = tmp_path / "output.json"
+    monkeypatch.setattr(sys, "argv", ["triage", "--repo", REPO, "--json", "--snapshot-out", str(target)])
+    with patch.object(triage, "ReadOnlyGitHub", return_value=api):
+        code = triage.main()
+    out, err = capsys.readouterr()
+    assert not err and "SYNTHETIC" not in out and "synthetic" not in out
+    report = json.loads(out)
+    if case == "irrelevant":
+        assert code == 0 and report["complete"]
+        assert "SYNTHETIC" not in target.read_text()
+    else:
+        assert code == 2 and not report["complete"] and not report["prs"]
+        assert not target.exists()

@@ -663,6 +663,21 @@ def unique_snapshot_keys(pairs: list[tuple[str, object]]) -> dict:
     return result
 
 
+def require_safe_output(text: str) -> None:
+    """Reject the entire payload without using credentials to construct a report."""
+    for name in ("GH_TOKEN", "GITHUB_TOKEN"):
+        credential = os.getenv(name)
+        if not credential:
+            continue
+        # Manifest text inside a snapshot can itself contain JSON string literals.
+        forms = {credential, urllib.parse.quote(credential, safe=""), urllib.parse.quote_plus(credential)}
+        forms.update(json.dumps(credential, ensure_ascii=ascii_only)[1:-1] for ascii_only in (True, False))
+        for value in forms:
+            if (value in text or json.dumps(value)[1:-1] in text
+                    or json.dumps(value, ensure_ascii=False)[1:-1] in text):
+                raise ReviewError("Unsafe output")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", help=f"Repository for live collection (default: {REPOSITORY}) or replay validation")
@@ -672,8 +687,6 @@ def main() -> int:
     args = parser.parse_args()
     if args.snapshot_in and args.snapshot_out:
         parser.error("--snapshot-out is for live collection")
-    tokens = [value for name in ("GH_TOKEN", "GITHUB_TOKEN") if (value := os.environ.get(name))]
-    token = tokens[0] if tokens else ""
     try:
         if args.snapshot_in:
             with args.snapshot_in.open("rb") as source:
@@ -681,18 +694,11 @@ def main() -> int:
             require(len(raw) <= SNAPSHOT_LIMIT, "Snapshot exceeds size limit")
             snapshot = json_object(json.loads(raw, object_pairs_hook=unique_snapshot_keys))
         else:
+            token = os.getenv("GH_TOKEN") or os.getenv("GITHUB_TOKEN", "")
             snapshot = collect(ReadOnlyGitHub(args.repo or REPOSITORY, token, allow_anonymous=True))
         report = classify(snapshot, json.loads((ROOT / "config/jev-review.json").read_text(encoding="utf-8")),
                           expected_repository=args.repo)
         report["acquisition"] = {**snapshot["acquisition"], "replayed": bool(args.snapshot_in)}
-        if args.snapshot_out:
-            raw = json.dumps(snapshot, ensure_ascii=True, sort_keys=True)
-            require(len(raw) <= SNAPSHOT_LIMIT, "Snapshot exceeds size limit")
-            require(not any(json.dumps(secret)[1:-1] in raw for secret in tokens),
-                    "Snapshot contains a configured GitHub credential")
-            descriptor = os.open(args.snapshot_out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(descriptor, "w", encoding="utf-8") as target:
-                target.write(raw + "\n")
         if args.json:
             output = json.dumps(report, indent=2, sort_keys=True)
         else:
@@ -709,12 +715,21 @@ def main() -> int:
                     lines.append(f"  #{rel['pr']} {rel['kind']} ({'; '.join(rel['reasons'])})")
                 lines.extend(f"  {item}" for item in row["uncertainty"] + row["risk_reasons"])
             output = "\n".join(json.dumps(line, ensure_ascii=False)[1:-1] for line in lines)
-        for secret in tokens:
-            output = output.replace(json.dumps(secret, ensure_ascii=args.json)[1:-1], "[REDACTED]")
-        print(output if args.json else output.replace("\x1b", "\\x1b"))
+            output = output.replace("\x1b", "\\x1b")
+        require_safe_output(output)
+        if args.snapshot_out:
+            raw = json.dumps(snapshot, ensure_ascii=True, sort_keys=True)
+            require(len(raw) <= SNAPSHOT_LIMIT, "Snapshot exceeds size limit")
+            require_safe_output(raw)
+            descriptor = os.open(args.snapshot_out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as target:
+                target.write(raw + "\n")
+        print(output)
         return 0 if report["complete"] else 2
-    except CLI_ERRORS as exc:
-        message = reason(exc)
+    except Exception as exc:
+        # Last CLI boundary: never print exception text or a traceback with request data.
+        message = ("Invalid input, collection or output" if isinstance(exc, CLI_ERRORS)
+                   else "Unexpected triage failure")
         if args.json:
             print(json.dumps({"schema_version": SCHEMA, "complete": False, "errors": [message],
                               "prs": [], "acquisition": {"replayed": bool(args.snapshot_in)}}))
