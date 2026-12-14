@@ -1,0 +1,2973 @@
+{
+  "basearm64": {
+    "artifact": "16619793593",
+    "bytes": 1913844,
+    "archive_sha256": "287d0ab9d0af0747765e115c293b38b8fd38a15a528fc210116f0eb306b3a44c",
+    "metadata": {
+      "arch": "arm64",
+      "checkout_sha": "324cabd418f70ae0a8ba9cb6949c340398f8b753",
+      "merge_sha": null,
+      "head_sha": "324cabd418f70ae0a8ba9cb6949c340398f8b753",
+      "base_sha": null,
+      "pr": null,
+      "tree": "2c500969ba625cc80820279273318a3d2903e1fb",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48982288308",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797083916.2918563,
+      "hashes": {
+        "sbom.json": "f9ed45a161eb9eb725549fdd048bb4ba449e5abc8bfa6d12493a2850cd0014c8",
+        "grype.json": "15a9acadb402804a482530bf8e847ffb56a2d60bf496ef505de6cba06b7b30b2",
+        "grype.sarif": "92313f414a61ae408dbac09574f7231f8918a357124032744adc97fbb5c36d2d",
+        "evidence/grype.txt": "9c627eb1a96ef170ab0f988de4983fd914de8e103b6272dd20b874873554fde4",
+        "evidence/syft.txt": "1dee36b20fb7491ca3def8145e2294aaebddd5f9988cf67e5fabb974e6ba7b8b",
+        "evidence/table.txt": "c6af52f4a6856ab5ef6a8cb15b3ced4b82af951d034a954793367bf302839098",
+        "evidence/input.sha256": "b80092114c941143bf238a9de9c35f72934724c9967ae72d795759dda8e003fd",
+        "evidence/acquired.txt": "0b949b8854cd3db8ade55a3a4156c668e09ed393028be495aab41975c66c0fe1",
+        "evidence/source.json": "49e2bd73c00cdd7897c6b62e384008c348959fa4a3fa97a79c5bc2798e55ec30",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/inventory.json": "ebf7114f63cafdfdd191155415461037de48561494be938a8fda4de1f60a0312",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509",
+        "evidence/warm.log": "da37730c996e226dbf8c58589ff4b1b5094c19dc40b45949636fe67a20708110",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/native.json": "72f18445aed58f09093f6cda3f3dbfbb7fe1b80025b76af21e07d740da2f68d8",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "2c500969ba625cc80820279273318a3d2903e1fb",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 503,
+      "key_paths": 493,
+      "paths": 37,
+      "components": 14975,
+      "by_type": {
+        "pkg:npm": 461,
+        "unknown": 13218,
+        "pkg:cargo": 1004,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:deb": 1,
+        "pkg:golang": 34
+      },
+      "raw": 490,
+      "unique": 268,
+      "pairs": 468,
+      "counts": {
+        "High": 301,
+        "fixed": 490,
+        "Critical": 10,
+        "Medium": 151,
+        "Unknown": 10,
+        "Low": 18
+      },
+      "size": 1229465350,
+      "warm": 1.9097633039999664
+    },
+    "native": {
+      "image": "sha256:d620578b340e989a7027cbd7c6c668adb9b7544320aacf20bbdbce3aaa5088f6",
+      "platform": "linux/arm64",
+      "machine": "aarch64",
+      "runner": "ARM64",
+      "server": "linux/arm64",
+      "node": "builder-d26456c5-a829-4704-bb5b-2e604eff8af60",
+      "container": "aarch64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        }
+      },
+      "warm_seconds": 1.9097633039999664
+    },
+    "severity": {
+      "Critical": {
+        "raw": 10,
+        "ids": 6,
+        "instances": 10,
+        "locations": 11
+      },
+      "High": {
+        "raw": 301,
+        "ids": 152,
+        "instances": 293,
+        "locations": 301
+      }
+    },
+    "branch": "native-validation/212-baseline-324cabd",
+    "job": 150657709300,
+    "compare_job": 150659105632,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48982288308",
+    "wait_seconds": 5,
+    "job_seconds": 280,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T13:54:34Z",
+        0
+      ],
+      "Build Docker image": [
+        "2026-12-12T13:54:34Z",
+        112
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T13:56:26Z",
+        4
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T13:56:33Z",
+        98
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T13:58:11Z",
+        18
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T13:58:29Z",
+        4
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T13:58:42Z",
+        14
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-docs 24.15.0-1.amzn2023.0.2 noarch",
+      "nodejs24-full-i18n 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-libs 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-npm 11.12.1-1.24.15.0.1.amzn2023.0.2 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.16.0"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.15"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.26.0"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.11.16.dist-info": "uv-0.11.16.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.12.1"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.11"
+      ]
+    }
+  },
+  "node-firstarm64": {
+    "artifact": "16619833614",
+    "bytes": 1747606,
+    "archive_sha256": "26abe2aa33811eec285caa00cce82e66cd2b07a6cefd2131c50dab785d1bc82c",
+    "metadata": {
+      "arch": "arm64",
+      "checkout_sha": "c012dcc219a864cbfad624278ad3989c19bbc32d",
+      "merge_sha": null,
+      "head_sha": "c012dcc219a864cbfad624278ad3989c19bbc32d",
+      "base_sha": null,
+      "pr": null,
+      "tree": "dea2238d76dc5ee4ed7c1deb205bc634d543ca0f",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48982600890",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797084135.022448,
+      "hashes": {
+        "sbom.json": "00cdc684f4ed8190afe0389fd5e074686ce1d5b2f0e84d6851701b5161106eaa",
+        "grype.json": "1cb69db87e309788cba3c7340b6ac9eea333c55993f38a1999773c6f9bb4ca59",
+        "grype.sarif": "522a3eba099dcb6a651ca8107b1ef88457fd39ff949a6a9eddf3dd8b8258d064",
+        "evidence/grype.txt": "9c627eb1a96ef170ab0f988de4983fd914de8e103b6272dd20b874873554fde4",
+        "evidence/syft.txt": "1dee36b20fb7491ca3def8145e2294aaebddd5f9988cf67e5fabb974e6ba7b8b",
+        "evidence/table.txt": "bdbe0a696add80310b44f41ad20c275cc82acb969a387bec3b25a09e677a3396",
+        "evidence/input.sha256": "aaed724ccad92dfd0057008de0ab66f7c0b66828dd52040dd6ba6acf1fb210ad",
+        "evidence/acquired.txt": "e9b985732e5a12b7030574554b7a7729a1e8a315f09b87856606e4c14ffc04e4",
+        "evidence/source.json": "5fc8878c01a939ce206928f583ebad82c3355fdfc289193de7f98b21a1ab0bed",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/inventory.json": "bf16f48c0826b90275617dbfcb1e112e596e512c60b67d8f27908d2207a907a8",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509",
+        "evidence/warm.log": "b32d5d09377afd7b42197038742c59ea84a7442d25bcd50a2c36b7550158ee1c",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/native.json": "7f7615e9a0a7ea390184f744770b1d805be5404f9d77f10c28002c4976575e19",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "dea2238d76dc5ee4ed7c1deb205bc634d543ca0f",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 420,
+      "key_paths": 417,
+      "paths": 28,
+      "components": 15173,
+      "by_type": {
+        "pkg:npm": 460,
+        "unknown": 13417,
+        "pkg:cargo": 1004,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:deb": 1,
+        "pkg:golang": 34
+      },
+      "raw": 407,
+      "unique": 236,
+      "pairs": 370,
+      "counts": {
+        "High": 254,
+        "fixed": 407,
+        "Critical": 8,
+        "Medium": 121,
+        "Unknown": 10,
+        "Low": 14
+      },
+      "size": 1241321581,
+      "warm": 2.530527344999996
+    },
+    "native": {
+      "image": "sha256:49e7a510050d6d1db32fd751f6e2f28a3aec2a08f8d9458618580297252470f8",
+      "platform": "linux/arm64",
+      "machine": "aarch64",
+      "runner": "ARM64",
+      "server": "linux/arm64",
+      "node": "builder-c57ea922-dae5-4278-8d86-b30b9a7757290",
+      "container": "aarch64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        }
+      },
+      "warm_seconds": 2.530527344999996
+    },
+    "severity": {
+      "Critical": {
+        "raw": 8,
+        "ids": 5,
+        "instances": 8,
+        "locations": 9
+      },
+      "High": {
+        "raw": 254,
+        "ids": 140,
+        "instances": 252,
+        "locations": 254
+      }
+    },
+    "branch": "native-validation/212-node",
+    "job": 150658722926,
+    "compare_job": 150660380742,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48982600890",
+    "wait_seconds": 5,
+    "job_seconds": 303,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T13:58:00Z",
+        0
+      ],
+      "Build Docker image": [
+        "2026-12-12T13:58:00Z",
+        122
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T14:00:02Z",
+        6
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T14:00:11Z",
+        100
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T14:01:51Z",
+        16
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T14:02:07Z",
+        5
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T14:02:22Z",
+        16
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.22.1-1.amzn2023.0.1 aarch64",
+      "nodejs24-docs 24.22.1-1.amzn2023.0.1 noarch",
+      "nodejs24-full-i18n 24.22.1-1.amzn2023.0.1 aarch64",
+      "nodejs24-libs 24.22.1-1.amzn2023.0.1 aarch64",
+      "nodejs24-npm 11.19.1-1.24.22.1.1.amzn2023.0.1 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.21.3"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.22"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.29.1"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.11.16.dist-info": "uv-0.11.16.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.19.1"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.22"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.28.0"
+      ]
+    }
+  },
+  "go-firstamd64": {
+    "artifact": "16620107239",
+    "bytes": 1901214,
+    "archive_sha256": "f45378fbc0389fe5b25b1684282949ab636dc0a48162c0e4d025aae407cffb46",
+    "metadata": {
+      "arch": "amd64",
+      "checkout_sha": "3dea71c695ad0db29c4a8d4b557c91838b21e1ed",
+      "merge_sha": null,
+      "head_sha": "3dea71c695ad0db29c4a8d4b557c91838b21e1ed",
+      "base_sha": null,
+      "pr": null,
+      "tree": "b3e72ef86898b1a84ebc276825a9c8246bce1441",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48982595124",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797084096.4551437,
+      "hashes": {
+        "sbom.json": "0514be5fe0ca32639142a76ee57db266fdaa31806b3b2bdb85c58dec2458019a",
+        "grype.json": "8eda2e3dd31fa087b8cc8bab8299129e26bcc1841ff57adfafd4a1d595430809",
+        "grype.sarif": "b7b2c0f8356872ab6d519cf3e1356a0eb81363a5d5fe007b98b661cb27b13099",
+        "evidence/grype.txt": "cc76b24dce679d431e14d6c370c0f8e628049c15251c9251d08d5e6bbaf978f6",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/input.sha256": "c94c53a0e6531ff23d00c03ab5157f61c147a3017e17d8782820ae4405f3c1de",
+        "evidence/native.json": "05348b9515d93a17ea817dcb4041234ab1aa40b2bafd01f0c9a7d6411ddacb17",
+        "evidence/source.json": "12bf2852c068f81c704ea12bcf3121f95fed5b3e191df8e37c8f086a13d772f8",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509",
+        "evidence/acquired.txt": "30592528a844c0398a1f2db536d56517c978b0eda35a93b602bffde3ca09a52b",
+        "evidence/syft.txt": "97de5189963ca9d991140f89339a739a93d2a483e9ef18314370e96844dc1b62",
+        "evidence/table.txt": "a72a23d984705192e8659274f42907ba5d28f8ec4156218d42d5e31ec21b3ebe",
+        "evidence/warm.log": "818027592a947a98671c41abb370836e8f259ab1f58b397a8590dd50550298b1",
+        "evidence/inventory.json": "269199853fc1ddcf7adbf8a0de0db1855d85e9e890f771e5a543e7a62fc3a959"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "b3e72ef86898b1a84ebc276825a9c8246bce1441",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 427,
+      "key_paths": 417,
+      "paths": 37,
+      "components": 14973,
+      "by_type": {
+        "pkg:npm": 461,
+        "unknown": 13218,
+        "pkg:cargo": 1004,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:golang": 33
+      },
+      "raw": 414,
+      "unique": 267,
+      "pairs": 392,
+      "counts": {
+        "High": 249,
+        "fixed": 414,
+        "Critical": 7,
+        "Medium": 129,
+        "Unknown": 11,
+        "Low": 18
+      },
+      "size": 1125985116,
+      "warm": 1.8822128280000072
+    },
+    "native": {
+      "image": "sha256:b85264cdf8a25d62c9cc8cd1b367826042cf659a42a1647070f49c592dfb09b1",
+      "platform": "linux/amd64",
+      "machine": "x86_64",
+      "runner": "X64",
+      "server": "linux/amd64",
+      "node": "builder-a6de9ae0-84cf-4e97-a834-e3fce82a9fcd0",
+      "container": "x86_64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        }
+      },
+      "warm_seconds": 1.8822128280000072
+    },
+    "severity": {
+      "Critical": {
+        "raw": 7,
+        "ids": 6,
+        "instances": 7,
+        "locations": 8
+      },
+      "High": {
+        "raw": 249,
+        "ids": 150,
+        "instances": 241,
+        "locations": 249
+      }
+    },
+    "branch": "native-validation/212-ghalint",
+    "job": 150658704443,
+    "compare_job": 150660464092,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48982595124",
+    "wait_seconds": 3,
+    "job_seconds": 255,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T13:58:00Z",
+        0
+      ],
+      "Build Docker image": [
+        "2026-12-12T13:58:00Z",
+        94
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T13:59:34Z",
+        8
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T13:59:45Z",
+        95
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T14:01:20Z",
+        10
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T14:01:30Z",
+        3
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T14:01:42Z",
+        12
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-docs 24.15.0-1.amzn2023.0.2 noarch",
+      "nodejs24-full-i18n 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-libs 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-npm 11.12.1-1.24.15.0.1.amzn2023.0.2 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.16.0"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.15"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.26.0"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.11.16.dist-info": "uv-0.11.16.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.12.1"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.11"
+      ]
+    }
+  },
+  "uv-firstarm64": {
+    "artifact": "16620146843",
+    "bytes": 1922202,
+    "archive_sha256": "2930c876e7d66ffb2974703e9bdc08842f62bf6b709b0a813e052c1c938cce92",
+    "metadata": {
+      "arch": "arm64",
+      "checkout_sha": "27eca4f9181de5b6ff80baa58c20301ba6523ea7",
+      "merge_sha": null,
+      "head_sha": "27eca4f9181de5b6ff80baa58c20301ba6523ea7",
+      "base_sha": null,
+      "pr": null,
+      "tree": "10ebacde0e48de91bb1bfd9c71f547c6a6298a93",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48982391843",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797083940.742629,
+      "hashes": {
+        "sbom.json": "92669c707d5eac750769c5883f07c408e74b4304bec9e097688a9eb5dda69224",
+        "grype.json": "3ba785bb37f05408d737feee1f5a61b066903c4c7e8efa517025b374d5d7430f",
+        "grype.sarif": "df4500c9537719c488658a94ac6aa9003f7f9a532a5bce3af19bc749c5aee7f2",
+        "evidence/grype.txt": "9c627eb1a96ef170ab0f988de4983fd914de8e103b6272dd20b874873554fde4",
+        "evidence/syft.txt": "1dee36b20fb7491ca3def8145e2294aaebddd5f9988cf67e5fabb974e6ba7b8b",
+        "evidence/table.txt": "feb66e0a6c5fe2c94c87d539539501148f629b736d5a3ae98b378c1e480fd508",
+        "evidence/input.sha256": "e18c01b061c3bd7c9dd8f5e9bcc3c733837df10c9e505f81d025a6c1cd9a2d26",
+        "evidence/acquired.txt": "c926b9522701ab3f739e0b662c3e6ce4c8046337839249a5936fff8ff14e0e5e",
+        "evidence/source.json": "a5b68abe1973f417e68b4482d8697c5503ff20d572c05ebb9adcfbb808940187",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/inventory.json": "4e8af40177125cad7dae33a7a3284d9167c9109c91197620f188e0d8999052a0",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509",
+        "evidence/warm.log": "3319dbe5026058bfd03e2314e4264178ae1ad3b0bae9e1b98075ea225eb107af",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/native.json": "559ae50c04c270aa872de350c0bc308aa564587490ef914ab5fd68cadfa997fa",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "10ebacde0e48de91bb1bfd9c71f547c6a6298a93",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 499,
+      "key_paths": 489,
+      "paths": 35,
+      "components": 15035,
+      "by_type": {
+        "pkg:npm": 461,
+        "unknown": 13218,
+        "pkg:cargo": 1064,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:deb": 1,
+        "pkg:golang": 34
+      },
+      "raw": 487,
+      "unique": 266,
+      "pairs": 466,
+      "counts": {
+        "High": 299,
+        "fixed": 487,
+        "Critical": 9,
+        "Medium": 149,
+        "Unknown": 10,
+        "Low": 20
+      },
+      "size": 1210054060,
+      "warm": 1.2565111240000135
+    },
+    "native": {
+      "image": "sha256:d0398f2a5b35aeced5c13a4af3f8c9dc85218530f1588defc08dda6d163af15c",
+      "platform": "linux/arm64",
+      "machine": "aarch64",
+      "runner": "ARM64",
+      "server": "linux/arm64",
+      "node": "builder-4b7e00dc-04d2-47cd-82fe-958ab889fa2f0",
+      "container": "aarch64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        }
+      },
+      "warm_seconds": 1.2565111240000135
+    },
+    "severity": {
+      "Critical": {
+        "raw": 9,
+        "ids": 5,
+        "instances": 9,
+        "locations": 9
+      },
+      "High": {
+        "raw": 299,
+        "ids": 151,
+        "instances": 291,
+        "locations": 299
+      }
+    },
+    "branch": "native-validation/212-uv",
+    "job": 150658037023,
+    "compare_job": 150659284751,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48982391843",
+    "wait_seconds": 5,
+    "job_seconds": 235,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T13:55:40Z",
+        1
+      ],
+      "Build Docker image": [
+        "2026-12-12T13:55:41Z",
+        95
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T13:57:16Z",
+        3
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T13:57:22Z",
+        78
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T13:58:40Z",
+        14
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T13:58:54Z",
+        4
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T13:59:05Z",
+        10
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-docs 24.15.0-1.amzn2023.0.2 noarch",
+      "nodejs24-full-i18n 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-libs 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-npm 11.12.1-1.24.15.0.1.amzn2023.0.2 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.16.0"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.15"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.26.0"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.13.4.dist-info": "uv-0.13.4.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.12.1"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.11"
+      ]
+    }
+  },
+  "go-firstarm64": {
+    "artifact": "16620163485",
+    "bytes": 1901492,
+    "archive_sha256": "7c96e436512c722fd278cc0194fe7550054443cf71ea6f28f8b7709ac25dadc4",
+    "metadata": {
+      "arch": "arm64",
+      "checkout_sha": "3dea71c695ad0db29c4a8d4b557c91838b21e1ed",
+      "merge_sha": null,
+      "head_sha": "3dea71c695ad0db29c4a8d4b557c91838b21e1ed",
+      "base_sha": null,
+      "pr": null,
+      "tree": "b3e72ef86898b1a84ebc276825a9c8246bce1441",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48982595124",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797084155.0840116,
+      "hashes": {
+        "sbom.json": "f3f53bc053dee41be9d14ea60c3b7899809800f4af9aa5e974f1780129178c24",
+        "grype.json": "7d44ff1712193e5771a0533a5b5fdce1eecf142a62980d291896819102ebd26c",
+        "grype.sarif": "62158547383f723075456a413835419138bae4380c2bb22a37776de4bda9717c",
+        "evidence/grype.txt": "9c627eb1a96ef170ab0f988de4983fd914de8e103b6272dd20b874873554fde4",
+        "evidence/syft.txt": "1dee36b20fb7491ca3def8145e2294aaebddd5f9988cf67e5fabb974e6ba7b8b",
+        "evidence/table.txt": "a72a23d984705192e8659274f42907ba5d28f8ec4156218d42d5e31ec21b3ebe",
+        "evidence/input.sha256": "54b9bbf27ac0a711966dfc4a619aa8fba109ebedbac904bf6bbd1748cd09b108",
+        "evidence/acquired.txt": "5462640eb7ee5519b23f69101f9b6a7bff1e6fd53a1b06697176b09e26f40c39",
+        "evidence/source.json": "16ca2cb99fbf3e53ef3fe273b4220b792cfd9c0e0191f5940db30423d5f41fe4",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/inventory.json": "ebf7114f63cafdfdd191155415461037de48561494be938a8fda4de1f60a0312",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509",
+        "evidence/warm.log": "37be5eab18af6d2578e1b5c982a01d9c80afeff8fae3750133e470314bd98df8",
+        "evidence/db.sha256": "c6eccd2f086d30a9b46432439f638709cdbc1a60b4ed06f57360792036dbb38e",
+        "evidence/native.json": "9b1d92e050b7a2a2fc33e7d367f5bd601fdcaf35bade8ef279cb810eaf4ec550",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "b3e72ef86898b1a84ebc276825a9c8246bce1441",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "c5d8bd4395b5c7bcf9b9fa3859ece82084478811d159b9cf125cf92108369204",
+    "summary": {
+      "location_occurrences": 427,
+      "key_paths": 417,
+      "paths": 37,
+      "components": 14974,
+      "by_type": {
+        "pkg:npm": 461,
+        "unknown": 13218,
+        "pkg:cargo": 1004,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:deb": 1,
+        "pkg:golang": 33
+      },
+      "raw": 414,
+      "unique": 267,
+      "pairs": 392,
+      "counts": {
+        "High": 249,
+        "fixed": 414,
+        "Critical": 7,
+        "Medium": 129,
+        "Unknown": 11,
+        "Low": 18
+      },
+      "size": 1230382844,
+      "warm": 1.7505020190000096
+    },
+    "native": {
+      "image": "sha256:a2b640b8196465b253485a2860a374a1e30f6338d4a725e5cd62320a72809ac6",
+      "platform": "linux/arm64",
+      "machine": "aarch64",
+      "runner": "ARM64",
+      "server": "linux/arm64",
+      "node": "builder-969883db-13e9-4321-a117-2f75ecc73dba0",
+      "container": "aarch64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        }
+      },
+      "warm_seconds": 1.7505020190000096
+    },
+    "severity": {
+      "Critical": {
+        "raw": 7,
+        "ids": 6,
+        "instances": 7,
+        "locations": 8
+      },
+      "High": {
+        "raw": 249,
+        "ids": 150,
+        "instances": 241,
+        "locations": 249
+      }
+    },
+    "branch": "native-validation/212-ghalint",
+    "job": 150658704568,
+    "compare_job": 150660464092,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48982595124",
+    "wait_seconds": 5,
+    "job_seconds": 340,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T13:57:54Z",
+        0
+      ],
+      "Build Docker image": [
+        "2026-12-12T13:57:54Z",
+        116
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T13:59:50Z",
+        5
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T13:59:57Z",
+        132
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T14:02:09Z",
+        18
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T14:02:27Z",
+        5
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T14:02:43Z",
+        23
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-docs 24.15.0-1.amzn2023.0.2 noarch",
+      "nodejs24-full-i18n 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-libs 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-npm 11.12.1-1.24.15.0.1.amzn2023.0.2 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.16.0"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.15"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.26.0"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.11.16.dist-info": "uv-0.11.16.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.12.1"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.11"
+      ]
+    }
+  },
+  "226arm64": {
+    "artifact": "16620182849",
+    "bytes": 1628188,
+    "archive_sha256": "6aae31312e67e6ac834f01f153a7fad2bd6fc6bf90670c8f4cfdafc62caa2d4f",
+    "metadata": {
+      "arch": "arm64",
+      "checkout_sha": "2be978e2e38419afcbc4e7d7e7ce21aa7c8487b1",
+      "merge_sha": null,
+      "head_sha": "2be978e2e38419afcbc4e7d7e7ce21aa7c8487b1",
+      "base_sha": null,
+      "pr": null,
+      "tree": "33302ed8de7e95d296bd99241025c76f1d62d67a",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48983022425",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797084387.2193983,
+      "hashes": {
+        "sbom.json": "ed8856dd756ea2a68fb24e5a6b1a0a9910b8c922d7113d227a93e007003ad6ff",
+        "grype.json": "e2109e6947989e698a988dba522a52fa84b1e8c4d89a41fa4a49d5745a07eea5",
+        "grype.sarif": "1fd2a4dcc3b5f301e51302e2509ccb1c9f4a3d507e538e0f5867c2347e9a5244",
+        "evidence/grype.txt": "9c627eb1a96ef170ab0f988de4983fd914de8e103b6272dd20b874873554fde4",
+        "evidence/syft.txt": "1dee36b20fb7491ca3def8145e2294aaebddd5f9988cf67e5fabb974e6ba7b8b",
+        "evidence/table.txt": "4121f40c52d9fbc6ffdfdf262d3b51c73794e2488d6f1352a7253338df31292b",
+        "evidence/input.sha256": "215e844075e8dd7248f4d7ee08c3d628c9b382bedf0e7049b3b146725e5ecc8e",
+        "evidence/acquired.txt": "083ee52c52d9843a32a76c6e35206b372691b2026091ab93d3c1009726194f8d",
+        "evidence/source.json": "c11f381cd906e7e7aff88706cfeba52c6f5d3c59c306911590cc87c0c9a09a45",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/inventory.json": "5e6de90d6358cb6d2fd848c960a5f0a8862f076a5624c8bfabba61a541890f81",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509",
+        "evidence/warm.log": "f3dbde82af7004c211d1f3d3caf2314b8c3b853c8ad7c41365f3e37804a97f11",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/native.json": "0e6c6e561ba6706d1a393ab17cfed23a65adfcf257fdd9162bab517fc003e1b2",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "33302ed8de7e95d296bd99241025c76f1d62d67a",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 385,
+      "key_paths": 385,
+      "paths": 24,
+      "components": 15174,
+      "by_type": {
+        "pkg:npm": 460,
+        "unknown": 13418,
+        "pkg:cargo": 1004,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:deb": 1,
+        "pkg:golang": 34
+      },
+      "raw": 372,
+      "unique": 216,
+      "pairs": 338,
+      "counts": {
+        "High": 236,
+        "fixed": 372,
+        "Critical": 8,
+        "Medium": 105,
+        "Unknown": 10,
+        "Low": 13
+      },
+      "size": 1242415038,
+      "warm": 2.059838900999978
+    },
+    "native": {
+      "image": "sha256:d9509e00036c99e964ef62c394dc784387ce4398bb5474d2497aafbd1759b04d",
+      "platform": "linux/arm64",
+      "machine": "aarch64",
+      "runner": "ARM64",
+      "server": "linux/arm64",
+      "node": "builder-9983d673-efbd-4902-bf9e-289eca9ff2670",
+      "container": "aarch64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        }
+      },
+      "warm_seconds": 2.059838900999978
+    },
+    "severity": {
+      "Critical": {
+        "raw": 8,
+        "ids": 5,
+        "instances": 8,
+        "locations": 9
+      },
+      "High": {
+        "raw": 236,
+        "ids": 132,
+        "instances": 236,
+        "locations": 236
+      }
+    },
+    "branch": "native-validation/212-node",
+    "job": 150660038320,
+    "compare_job": 150661523854,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48983022425",
+    "wait_seconds": 5,
+    "job_seconds": 287,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T14:02:16Z",
+        1
+      ],
+      "Build Docker image": [
+        "2026-12-12T14:02:17Z",
+        117
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T14:04:14Z",
+        4
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T14:04:23Z",
+        100
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T14:06:03Z",
+        17
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T14:06:20Z",
+        4
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T14:06:33Z",
+        15
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.24.0-1.amzn2023.0.1 aarch64",
+      "nodejs24-docs 24.24.0-1.amzn2023.0.1 noarch",
+      "nodejs24-full-i18n 24.24.0-1.amzn2023.0.1 aarch64",
+      "nodejs24-libs 24.24.0-1.amzn2023.0.1 aarch64",
+      "nodejs24-npm 11.21.3-1.24.24.0.1.amzn2023.0.1 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.21.3"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.22"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.29.1"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.11.16.dist-info": "uv-0.11.16.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.21.3"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.22"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.29.1"
+      ]
+    },
+    "integration": {
+      "merge": "f1cb818daf1e82dec07cdf55f69537da708d65b7",
+      "tree": "33302ed8de7e95d296bd99241025c76f1d62d67a",
+      "base": "324cabd418f70ae0a8ba9cb6949c340398f8b753",
+      "head": "2be978e2e38419afcbc4e7d7e7ce21aa7c8487b1"
+    }
+  },
+  "baseamd64": {
+    "artifact": "16620292484",
+    "bytes": 1913684,
+    "archive_sha256": "4cc0b6fdbd6a9af9e5145a1fc213454335600132929d56d5614a2ac8651f35ca",
+    "metadata": {
+      "arch": "amd64",
+      "checkout_sha": "324cabd418f70ae0a8ba9cb6949c340398f8b753",
+      "merge_sha": null,
+      "head_sha": "324cabd418f70ae0a8ba9cb6949c340398f8b753",
+      "base_sha": null,
+      "pr": null,
+      "tree": "2c500969ba625cc80820279273318a3d2903e1fb",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48982288308",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797083897.3266814,
+      "hashes": {
+        "sbom.json": "995bbe73064adbac2aa8c0f03efd5d6e44f4d7a3185bcd38759b7e810f115205",
+        "grype.json": "8b444d27823f4d70c86173dbe0cd13054513e7c16bda250d600cfddb6a78fb77",
+        "grype.sarif": "b9000c02be807b21d2ceb19221a7cdd6549df17c0d9f92b5b49625aec32ca843",
+        "evidence/grype.txt": "cc76b24dce679d431e14d6c370c0f8e628049c15251c9251d08d5e6bbaf978f6",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/input.sha256": "062def11ef5da6393f5541ea87b1b5ebc44ec25437e21fcab3bbc0c8c9f23a89",
+        "evidence/native.json": "02e4735e6ac868c6cef1cdbc038cc8e1afbc251bf7ccd18a9f9fe245990512e9",
+        "evidence/source.json": "f2d7555c3888f5c713f1e9b4a9e21496640af8fe312d66d293760bbf0fa140a0",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509",
+        "evidence/acquired.txt": "253d1f69d6521f7c420adacbf66aaf6c3ca10e62336005bd774772146f77ab36",
+        "evidence/syft.txt": "97de5189963ca9d991140f89339a739a93d2a483e9ef18314370e96844dc1b62",
+        "evidence/table.txt": "c6af52f4a6856ab5ef6a8cb15b3ced4b82af951d034a954793367bf302839098",
+        "evidence/warm.log": "0da313e5d50b92eec897cf3ca47c62dbbd7194c38caf3e9d537ef2ea94d5e59b",
+        "evidence/inventory.json": "269199853fc1ddcf7adbf8a0de0db1855d85e9e890f771e5a543e7a62fc3a959"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "2c500969ba625cc80820279273318a3d2903e1fb",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 503,
+      "key_paths": 493,
+      "paths": 37,
+      "components": 14974,
+      "by_type": {
+        "pkg:npm": 461,
+        "unknown": 13218,
+        "pkg:cargo": 1004,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:golang": 34
+      },
+      "raw": 490,
+      "unique": 268,
+      "pairs": 468,
+      "counts": {
+        "High": 301,
+        "fixed": 490,
+        "Critical": 10,
+        "Medium": 151,
+        "Unknown": 10,
+        "Low": 18
+      },
+      "size": 1124821862,
+      "warm": 1.8207232479999789
+    },
+    "native": {
+      "image": "sha256:0de0b4619da65c5d9ce1eb7feac763d73442c003c6dfb2738b10314b4e3bd410",
+      "platform": "linux/amd64",
+      "machine": "x86_64",
+      "runner": "X64",
+      "server": "linux/amd64",
+      "node": "builder-835db9e7-4611-4d30-a940-929e18f6331e0",
+      "container": "x86_64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        }
+      },
+      "warm_seconds": 1.8207232479999789
+    },
+    "severity": {
+      "Critical": {
+        "raw": 10,
+        "ids": 6,
+        "instances": 10,
+        "locations": 11
+      },
+      "High": {
+        "raw": 301,
+        "ids": 152,
+        "instances": 293,
+        "locations": 301
+      }
+    },
+    "branch": "native-validation/212-baseline-324cabd",
+    "job": 150657709078,
+    "compare_job": 150659105632,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48982288308",
+    "wait_seconds": 4,
+    "job_seconds": 262,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T13:54:40Z",
+        1
+      ],
+      "Build Docker image": [
+        "2026-12-12T13:54:41Z",
+        88
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T13:56:09Z",
+        8
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T13:56:20Z",
+        96
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T13:57:56Z",
+        15
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T13:58:11Z",
+        3
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T13:58:24Z",
+        12
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-docs 24.15.0-1.amzn2023.0.2 noarch",
+      "nodejs24-full-i18n 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-libs 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-npm 11.12.1-1.24.15.0.1.amzn2023.0.2 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.16.0"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.15"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.26.0"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.11.16.dist-info": "uv-0.11.16.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.12.1"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.11"
+      ]
+    }
+  },
+  "224arm64": {
+    "artifact": "16620294468",
+    "bytes": 1921884,
+    "archive_sha256": "705f7a4285eb64719bddaf84f32fae7d8e3a2bb7df23985212df78b8503f2b74",
+    "metadata": {
+      "arch": "arm64",
+      "checkout_sha": "646e1bf3f5c69da343bcb22ab6dbc19853604ee8",
+      "merge_sha": null,
+      "head_sha": "646e1bf3f5c69da343bcb22ab6dbc19853604ee8",
+      "base_sha": null,
+      "pr": null,
+      "tree": "d8ef4ff11e9fa05a8b32d988a340c9c7104520fa",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48983399237",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797084622.4747846,
+      "hashes": {
+        "sbom.json": "4ed35d86b3aaf45aa397f49512920aef0a095872a89bdb3fc8d3be9f9fe68811",
+        "grype.json": "7bb716d927ffe31be028b9f60f8a7f08935c2aeeb6b4b67222be57ea3978f9f0",
+        "grype.sarif": "6d7d2ceb05c4a281c8a2a76aba73d99758dfce00ca819a1c2888b9bcde7e9d5e",
+        "evidence/grype.txt": "9c627eb1a96ef170ab0f988de4983fd914de8e103b6272dd20b874873554fde4",
+        "evidence/syft.txt": "1dee36b20fb7491ca3def8145e2294aaebddd5f9988cf67e5fabb974e6ba7b8b",
+        "evidence/table.txt": "665356952260cb079622e721fbd34b1e39447e120f8af6479f5557e5c6e4cf53",
+        "evidence/input.sha256": "e9c2126e37f0102ff7b1fb08f39a28dcdb62f1a854f6ea52faacab6859b180ac",
+        "evidence/acquired.txt": "7da9889a39ed61d08ae0ba22bb89852e37a0b49316015788b9cdd898a23f9669",
+        "evidence/source.json": "21d20eb7b89f8379847473397f4f41c4af67ce9712796125eb26cdb8f05f3a1d",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/inventory.json": "adab3b3328253f05eeab2680fbacf1aec8dc9bdbac8ea3ed547e0fa92217e56f",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509",
+        "evidence/warm.log": "37ce2010a2d65e6c66519dafcc0d3791593bb873e24188b1b526fd0a1e890bb1",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/native.json": "f3d0f6adecf3df8832786d4d1235fd04c2511de45ef547b4936fe0f881465725",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "d8ef4ff11e9fa05a8b32d988a340c9c7104520fa",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 491,
+      "key_paths": 481,
+      "paths": 35,
+      "components": 15047,
+      "by_type": {
+        "pkg:npm": 461,
+        "unknown": 13218,
+        "pkg:cargo": 1076,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:deb": 1,
+        "pkg:golang": 34
+      },
+      "raw": 479,
+      "unique": 262,
+      "pairs": 462,
+      "counts": {
+        "High": 299,
+        "fixed": 479,
+        "Critical": 9,
+        "Medium": 147,
+        "Unknown": 10,
+        "Low": 14
+      },
+      "size": 1211993420,
+      "warm": 1.905998970000013
+    },
+    "native": {
+      "image": "sha256:ba1ff118b75bf35ffada659036582dd27ff48956465f615c6ac41b8e1301b8b5",
+      "platform": "linux/arm64",
+      "machine": "aarch64",
+      "runner": "ARM64",
+      "server": "linux/arm64",
+      "node": "builder-133ff8b7-71d6-494f-81b5-c9121bb5f0340",
+      "container": "aarch64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        }
+      },
+      "warm_seconds": 1.905998970000013
+    },
+    "severity": {
+      "Critical": {
+        "raw": 9,
+        "ids": 5,
+        "instances": 9,
+        "locations": 9
+      },
+      "High": {
+        "raw": 299,
+        "ids": 151,
+        "instances": 291,
+        "locations": 299
+      }
+    },
+    "branch": "native-validation/212-uv",
+    "job": 150661238916,
+    "compare_job": 150662763081,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48983399237",
+    "wait_seconds": 5,
+    "job_seconds": 293,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T14:06:12Z",
+        0
+      ],
+      "Build Docker image": [
+        "2026-12-12T14:06:12Z",
+        113
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T14:08:05Z",
+        5
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T14:08:14Z",
+        103
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T14:09:57Z",
+        18
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T14:10:15Z",
+        5
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T14:10:30Z",
+        16
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-docs 24.15.0-1.amzn2023.0.2 noarch",
+      "nodejs24-full-i18n 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-libs 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-npm 11.12.1-1.24.15.0.1.amzn2023.0.2 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.16.0"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.15"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.26.0"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.13.15.dist-info": "uv-0.13.15.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.12.1"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.11"
+      ]
+    },
+    "integration": {
+      "merge": "bbdc43ae70e8f59229ec6a9428fdb50dceda7513",
+      "tree": "d8ef4ff11e9fa05a8b32d988a340c9c7104520fa",
+      "base": "324cabd418f70ae0a8ba9cb6949c340398f8b753",
+      "head": "646e1bf3f5c69da343bcb22ab6dbc19853604ee8"
+    }
+  },
+  "node-firstamd64": {
+    "artifact": "16620308174",
+    "bytes": 1747237,
+    "archive_sha256": "323c250498b7a5e7ded6962b0829eac40daece54f712d37f953aff56e9953f2a",
+    "metadata": {
+      "arch": "amd64",
+      "checkout_sha": "c012dcc219a864cbfad624278ad3989c19bbc32d",
+      "merge_sha": null,
+      "head_sha": "c012dcc219a864cbfad624278ad3989c19bbc32d",
+      "base_sha": null,
+      "pr": null,
+      "tree": "dea2238d76dc5ee4ed7c1deb205bc634d543ca0f",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48982600890",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797084156.5440156,
+      "hashes": {
+        "sbom.json": "770f7a1d773c84c5015526eb4783ec1b536a81bb7f8221388d2d605f8992d9d3",
+        "grype.json": "f62d48b8d4d316b3f12bc57afda8cc8e497d6a2290bd55536a6ef04aa1957972",
+        "grype.sarif": "ea1e5d4d22765594ff4d5a2859f013c3c83ec95ec4ab5908335959d95b6b193a",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/native.json": "ffe23eaf256f07c02636f8fc50c75935a3985c0ea13d1224c80d3c8f6f2f7c70",
+        "evidence/input.sha256": "08c080a1a9637eac565c70722fa682a3c7c4da2ccb28349cd03b074be1d1554a",
+        "evidence/inventory.json": "f8e5aa931ed571d1d9f4bd4b3f465cab0bcf04e8a85c91cfdceb185cc4b058ed",
+        "evidence/table.txt": "bdbe0a696add80310b44f41ad20c275cc82acb969a387bec3b25a09e677a3396",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+        "evidence/syft.txt": "97de5189963ca9d991140f89339a739a93d2a483e9ef18314370e96844dc1b62",
+        "evidence/warm.log": "f19102f1e664f575a3bccba401aa2c7fe352afae64d488e8f7bdcc5528789e91",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/source.json": "c7761144d0b80ff60085cc991d80345e8ccbf9c3632d12cf469ec84c0b90b8da",
+        "evidence/acquired.txt": "674ab7eb37b0b69dea0136c246d6c463e85037604173c16be21888d4bee07bfe",
+        "evidence/grype.txt": "cc76b24dce679d431e14d6c370c0f8e628049c15251c9251d08d5e6bbaf978f6",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "dea2238d76dc5ee4ed7c1deb205bc634d543ca0f",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 420,
+      "key_paths": 417,
+      "paths": 28,
+      "components": 15172,
+      "by_type": {
+        "pkg:npm": 460,
+        "unknown": 13417,
+        "pkg:cargo": 1004,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:golang": 34
+      },
+      "raw": 407,
+      "unique": 236,
+      "pairs": 370,
+      "counts": {
+        "High": 254,
+        "fixed": 407,
+        "Critical": 8,
+        "Medium": 121,
+        "Unknown": 10,
+        "Low": 14
+      },
+      "size": 1136771730,
+      "warm": 2.26148900299998
+    },
+    "native": {
+      "image": "sha256:70600394d6c86f7949f1fd09c8c1384b6c7f7645933629aefaea886106eaf190",
+      "platform": "linux/amd64",
+      "machine": "x86_64",
+      "runner": "X64",
+      "server": "linux/amd64",
+      "node": "builder-092873b2-4aba-469d-8a9d-65b8d27366960",
+      "container": "x86_64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        }
+      },
+      "warm_seconds": 2.26148900299998
+    },
+    "severity": {
+      "Critical": {
+        "raw": 8,
+        "ids": 5,
+        "instances": 8,
+        "locations": 9
+      },
+      "High": {
+        "raw": 254,
+        "ids": 140,
+        "instances": 252,
+        "locations": 254
+      }
+    },
+    "branch": "native-validation/212-node",
+    "job": 150658723164,
+    "compare_job": 150660380742,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48982600890",
+    "wait_seconds": 3,
+    "job_seconds": 322,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T13:57:57Z",
+        0
+      ],
+      "Build Docker image": [
+        "2026-12-12T13:57:57Z",
+        136
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T14:00:13Z",
+        5
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T14:00:22Z",
+        105
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T14:02:07Z",
+        22
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T14:02:29Z",
+        4
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T14:02:42Z",
+        17
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.22.1-1.amzn2023.0.1 x86_64",
+      "nodejs24-docs 24.22.1-1.amzn2023.0.1 noarch",
+      "nodejs24-full-i18n 24.22.1-1.amzn2023.0.1 x86_64",
+      "nodejs24-libs 24.22.1-1.amzn2023.0.1 x86_64",
+      "nodejs24-npm 11.19.1-1.24.22.1.1.amzn2023.0.1 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.21.3"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.29.1"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.22"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.11.16.dist-info": "uv-0.11.16.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.19.1"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.28.0"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.22"
+      ]
+    }
+  },
+  "226amd64": {
+    "artifact": "16620533109",
+    "bytes": 1627727,
+    "archive_sha256": "0c5756e2218644ac11c78d9d2c792e5c45a23adf355a7bd7ad2225468ce65a49",
+    "metadata": {
+      "arch": "amd64",
+      "checkout_sha": "2be978e2e38419afcbc4e7d7e7ce21aa7c8487b1",
+      "merge_sha": null,
+      "head_sha": "2be978e2e38419afcbc4e7d7e7ce21aa7c8487b1",
+      "base_sha": null,
+      "pr": null,
+      "tree": "33302ed8de7e95d296bd99241025c76f1d62d67a",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48983022425",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797084353.1818373,
+      "hashes": {
+        "sbom.json": "62f7c088e22bfe2dc3e463492747538297be4c653684d95b1312b8d1f72ade28",
+        "grype.json": "b0c966a83bd818a5458b761229d0905fd3272c9b42e9f450f6f2668d1c44bf5a",
+        "grype.sarif": "b475f6ff9cd32b1dd69144a88d6b55607485c84071d384101cc93af2e9f215f5",
+        "evidence/grype.txt": "cc76b24dce679d431e14d6c370c0f8e628049c15251c9251d08d5e6bbaf978f6",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/input.sha256": "73ca6f668e35ec7f7ce50333ecfb0df45e7ddadff15686481ef38b883afcfea7",
+        "evidence/native.json": "ff937b58017d83b1b3e02b4d8f275fe3bdac557a57bf729cb1bad92d1f03e646",
+        "evidence/source.json": "6dbaa5837d2ef2acd7c69f776c558c3f0da70d85944bad1febb1ed54db12855b",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509",
+        "evidence/acquired.txt": "bd8d8544aa71baf5160ce4005eda16e7d1dd7f49879f839d871d6ee2ba2dcc5a",
+        "evidence/syft.txt": "97de5189963ca9d991140f89339a739a93d2a483e9ef18314370e96844dc1b62",
+        "evidence/table.txt": "4121f40c52d9fbc6ffdfdf262d3b51c73794e2488d6f1352a7253338df31292b",
+        "evidence/warm.log": "1a1d036ba5b92b5621ac717f846d7cdcba085f50adcd72be306cb23e44bef645",
+        "evidence/inventory.json": "6530618266e45e8d2124ab953b7d411c103a5ed7b6408030b73ed8dd69261b24"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "33302ed8de7e95d296bd99241025c76f1d62d67a",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 385,
+      "key_paths": 385,
+      "paths": 24,
+      "components": 15173,
+      "by_type": {
+        "pkg:npm": 460,
+        "unknown": 13418,
+        "pkg:cargo": 1004,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:golang": 34
+      },
+      "raw": 372,
+      "unique": 216,
+      "pairs": 338,
+      "counts": {
+        "High": 236,
+        "fixed": 372,
+        "Critical": 8,
+        "Medium": 105,
+        "Unknown": 10,
+        "Low": 13
+      },
+      "size": 1138296974,
+      "warm": 1.7835127409999814
+    },
+    "native": {
+      "image": "sha256:93ed8148892ec06d29516c3f7c25c1e3dccb81fcb1fc8c24e745374e59b76393",
+      "platform": "linux/amd64",
+      "machine": "x86_64",
+      "runner": "X64",
+      "server": "linux/amd64",
+      "node": "builder-83f0a69a-2104-4af5-b859-c47de19133de0",
+      "container": "x86_64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        }
+      },
+      "warm_seconds": 1.7835127409999814
+    },
+    "severity": {
+      "Critical": {
+        "raw": 8,
+        "ids": 5,
+        "instances": 8,
+        "locations": 9
+      },
+      "High": {
+        "raw": 236,
+        "ids": 132,
+        "instances": 236,
+        "locations": 236
+      }
+    },
+    "branch": "native-validation/212-node",
+    "job": 150660038093,
+    "compare_job": 150661523854,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48983022425",
+    "wait_seconds": 3,
+    "job_seconds": 252,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T14:02:24Z",
+        0
+      ],
+      "Build Docker image": [
+        "2026-12-12T14:02:24Z",
+        86
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T14:03:50Z",
+        7
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T14:04:02Z",
+        95
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T14:05:37Z",
+        10
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T14:05:47Z",
+        3
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T14:06:00Z",
+        11
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.24.0-1.amzn2023.0.1 x86_64",
+      "nodejs24-docs 24.24.0-1.amzn2023.0.1 noarch",
+      "nodejs24-full-i18n 24.24.0-1.amzn2023.0.1 x86_64",
+      "nodejs24-libs 24.24.0-1.amzn2023.0.1 x86_64",
+      "nodejs24-npm 11.21.3-1.24.24.0.1.amzn2023.0.1 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.21.3"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.22"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.29.1"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.11.16.dist-info": "uv-0.11.16.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.21.3"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.22"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.29.1"
+      ]
+    },
+    "integration": {
+      "merge": "f1cb818daf1e82dec07cdf55f69537da708d65b7",
+      "tree": "33302ed8de7e95d296bd99241025c76f1d62d67a",
+      "base": "324cabd418f70ae0a8ba9cb6949c340398f8b753",
+      "head": "2be978e2e38419afcbc4e7d7e7ce21aa7c8487b1"
+    }
+  },
+  "225arm64": {
+    "artifact": "16620727189",
+    "bytes": 1901603,
+    "archive_sha256": "74d3f2e59519b86e7a44cf526283dd2aa93497537273b1d83c2bb971feaea6a9",
+    "metadata": {
+      "arch": "arm64",
+      "checkout_sha": "3dea71c695ad0db29c4a8d4b557c91838b21e1ed",
+      "merge_sha": null,
+      "head_sha": "3dea71c695ad0db29c4a8d4b557c91838b21e1ed",
+      "base_sha": null,
+      "pr": null,
+      "tree": "b3e72ef86898b1a84ebc276825a9c8246bce1441",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48983403904",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797084621.379404,
+      "hashes": {
+        "sbom.json": "3a7897dfd69b94fa92a75aee70b0527c0e0ad62b9c9d55b604479cc4ec98abfe",
+        "grype.json": "82fa669d8c35b6daeb2603d165a095c8665e168bf7d9306483354d35955ba9ec",
+        "grype.sarif": "fb644dbda45720f6905a434d8ddaeb81b16a9fea3ac7593d3f734503f624972b",
+        "evidence/grype.txt": "9c627eb1a96ef170ab0f988de4983fd914de8e103b6272dd20b874873554fde4",
+        "evidence/syft.txt": "1dee36b20fb7491ca3def8145e2294aaebddd5f9988cf67e5fabb974e6ba7b8b",
+        "evidence/table.txt": "a72a23d984705192e8659274f42907ba5d28f8ec4156218d42d5e31ec21b3ebe",
+        "evidence/input.sha256": "4399fac08f79ddccded857c9e6ac964bfe9f2f884d56493b08b179be7c9b4bd1",
+        "evidence/acquired.txt": "a268a525bc0705695904140423209dcebcb8a76152202a71755f6b2330b62e0f",
+        "evidence/source.json": "0e72ca479d402e9bbbd800eff9957cb52cb7f287f9ed7e489ee895378f4c7c47",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/inventory.json": "ebf7114f63cafdfdd191155415461037de48561494be938a8fda4de1f60a0312",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509",
+        "evidence/warm.log": "01db607df28e8fec045ee0ca74b6d76ea9eef237fd1e26adcf232054087d6c2b",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/native.json": "b64e71900240f483837a0bf491cf07d9cd44bd7846a2ebbfc518ab44dfd10246",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "b3e72ef86898b1a84ebc276825a9c8246bce1441",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 427,
+      "key_paths": 417,
+      "paths": 37,
+      "components": 14974,
+      "by_type": {
+        "pkg:npm": 461,
+        "unknown": 13218,
+        "pkg:cargo": 1004,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:deb": 1,
+        "pkg:golang": 33
+      },
+      "raw": 414,
+      "unique": 267,
+      "pairs": 392,
+      "counts": {
+        "High": 249,
+        "fixed": 414,
+        "Critical": 7,
+        "Medium": 129,
+        "Unknown": 11,
+        "Low": 18
+      },
+      "size": 1230382852,
+      "warm": 1.8740910310000345
+    },
+    "native": {
+      "image": "sha256:db6c321e4c81a9b813cb3ff0e2f77341d5e17e045116b97c4d90bda85ab63e63",
+      "platform": "linux/arm64",
+      "machine": "aarch64",
+      "runner": "ARM64",
+      "server": "linux/arm64",
+      "node": "builder-d853785a-22a6-455b-b0a2-cdf8c79a293e0",
+      "container": "aarch64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Farm64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+        }
+      },
+      "warm_seconds": 1.8740910310000345
+    },
+    "severity": {
+      "Critical": {
+        "raw": 7,
+        "ids": 6,
+        "instances": 7,
+        "locations": 8
+      },
+      "High": {
+        "raw": 249,
+        "ids": 150,
+        "instances": 241,
+        "locations": 249
+      }
+    },
+    "branch": "native-validation/212-ghalint-db-recheck",
+    "job": 150661253150,
+    "compare_job": 150662725133,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48983403904",
+    "wait_seconds": 5,
+    "job_seconds": 283,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T14:06:12Z",
+        1
+      ],
+      "Build Docker image": [
+        "2026-12-12T14:06:13Z",
+        116
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T14:08:09Z",
+        4
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T14:08:16Z",
+        100
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T14:09:56Z",
+        18
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T14:10:14Z",
+        5
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T14:10:27Z",
+        14
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-docs 24.15.0-1.amzn2023.0.2 noarch",
+      "nodejs24-full-i18n 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-libs 24.15.0-1.amzn2023.0.2 aarch64",
+      "nodejs24-npm 11.12.1-1.24.15.0.1.amzn2023.0.2 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.16.0"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.15"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.26.0"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.11.16.dist-info": "uv-0.11.16.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.12.1"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.11"
+      ]
+    },
+    "integration": {
+      "merge": "f4b9bf79d0fb4c68a0c83a7cb13339172b107f47",
+      "tree": "b3e72ef86898b1a84ebc276825a9c8246bce1441",
+      "base": "324cabd418f70ae0a8ba9cb6949c340398f8b753",
+      "head": "3dea71c695ad0db29c4a8d4b557c91838b21e1ed"
+    }
+  },
+  "224amd64": {
+    "artifact": "16620807728",
+    "bytes": 1921387,
+    "archive_sha256": "4dcf1485f18bd890d1b06d0b80d98891e6dadb8c84dd4bec650ede6ad032c7f7",
+    "metadata": {
+      "arch": "amd64",
+      "checkout_sha": "646e1bf3f5c69da343bcb22ab6dbc19853604ee8",
+      "merge_sha": null,
+      "head_sha": "646e1bf3f5c69da343bcb22ab6dbc19853604ee8",
+      "base_sha": null,
+      "pr": null,
+      "tree": "d8ef4ff11e9fa05a8b32d988a340c9c7104520fa",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48983399237",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797084584.3339016,
+      "hashes": {
+        "sbom.json": "a5598664a78bca612164be155c3685337397071bf77ea8dceed481f8ea4b36a0",
+        "grype.json": "7c74b690c8d874e5dd930585ce975c2629933be8c9ff0f61a3194d80c7c811bd",
+        "grype.sarif": "0b2e357b91a2789e2605f68697477ee524ae1fdef90f77441f307dc24494a98c",
+        "evidence/grype.txt": "cc76b24dce679d431e14d6c370c0f8e628049c15251c9251d08d5e6bbaf978f6",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/input.sha256": "69060a6680677a07e85ed247c28e7f2056f7676f2a8f05b673f35da8419ebc48",
+        "evidence/native.json": "00bee44ba2b51123ebb019995184e0a990bd931c4639afcb165428fb464764a9",
+        "evidence/source.json": "13cd50bb20774f715894167eac4c79833cdce4b631a2ca2361c2ba1cf03e59a3",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509",
+        "evidence/acquired.txt": "a04ed6d45fd959258749fe2bd68e440cb51aa3ccea5bdca45c21c8fb016180f7",
+        "evidence/syft.txt": "97de5189963ca9d991140f89339a739a93d2a483e9ef18314370e96844dc1b62",
+        "evidence/table.txt": "665356952260cb079622e721fbd34b1e39447e120f8af6479f5557e5c6e4cf53",
+        "evidence/warm.log": "007de1899b50c6d458d27dea471f8d3e85ebb9b48c61c50e2dfcee353525c1b4",
+        "evidence/inventory.json": "40eff10bff191fd48d15a32435eedd35d99a527b30ca75b2399d5c32bc1a49c6"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "d8ef4ff11e9fa05a8b32d988a340c9c7104520fa",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 491,
+      "key_paths": 481,
+      "paths": 35,
+      "components": 15046,
+      "by_type": {
+        "pkg:npm": 461,
+        "unknown": 13218,
+        "pkg:cargo": 1076,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:golang": 34
+      },
+      "raw": 479,
+      "unique": 262,
+      "pairs": 462,
+      "counts": {
+        "High": 299,
+        "fixed": 479,
+        "Critical": 9,
+        "Medium": 147,
+        "Unknown": 10,
+        "Low": 14
+      },
+      "size": 1105118249,
+      "warm": 1.7050658680000197
+    },
+    "native": {
+      "image": "sha256:1b948edf3efdad8983fa83969620de68daf6fa6c34f6231ae14e29e5dfd37292",
+      "platform": "linux/amd64",
+      "machine": "x86_64",
+      "runner": "X64",
+      "server": "linux/amd64",
+      "node": "builder-c3b37f0f-ac93-4917-856b-86817a96a67d0",
+      "container": "x86_64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        }
+      },
+      "warm_seconds": 1.7050658680000197
+    },
+    "severity": {
+      "Critical": {
+        "raw": 9,
+        "ids": 5,
+        "instances": 9,
+        "locations": 9
+      },
+      "High": {
+        "raw": 299,
+        "ids": 151,
+        "instances": 291,
+        "locations": 299
+      }
+    },
+    "branch": "native-validation/212-uv",
+    "job": 150661239230,
+    "compare_job": 150662763081,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48983399237",
+    "wait_seconds": 3,
+    "job_seconds": 249,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T14:06:17Z",
+        1
+      ],
+      "Build Docker image": [
+        "2026-12-12T14:06:18Z",
+        84
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T14:07:42Z",
+        7
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T14:07:52Z",
+        93
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T14:09:25Z",
+        13
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T14:09:38Z",
+        3
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T14:09:51Z",
+        11
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-docs 24.15.0-1.amzn2023.0.2 noarch",
+      "nodejs24-full-i18n 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-libs 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-npm 11.12.1-1.24.15.0.1.amzn2023.0.2 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.16.0"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.15"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.26.0"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.13.15.dist-info": "uv-0.13.15.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.12.1"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.11"
+      ]
+    },
+    "integration": {
+      "merge": "bbdc43ae70e8f59229ec6a9428fdb50dceda7513",
+      "tree": "d8ef4ff11e9fa05a8b32d988a340c9c7104520fa",
+      "base": "324cabd418f70ae0a8ba9cb6949c340398f8b753",
+      "head": "646e1bf3f5c69da343bcb22ab6dbc19853604ee8"
+    }
+  },
+  "uv-firstamd64": {
+    "artifact": "16620820770",
+    "bytes": 1921530,
+    "archive_sha256": "ec8d49e087e326402303439556cc7a0f370dbeff0a9fd42cf6b78ca8872289ff",
+    "metadata": {
+      "arch": "amd64",
+      "checkout_sha": "27eca4f9181de5b6ff80baa58c20301ba6523ea7",
+      "merge_sha": null,
+      "head_sha": "27eca4f9181de5b6ff80baa58c20301ba6523ea7",
+      "base_sha": null,
+      "pr": null,
+      "tree": "10ebacde0e48de91bb1bfd9c71f547c6a6298a93",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48982391843",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797083954.1843817,
+      "hashes": {
+        "sbom.json": "4b3ef8a4a974760c08d372cf583b355ada2063d51f2f6cf0fa632f971d099fba",
+        "grype.json": "3b8be7b057fc682e9aa1b4ad7ecda0a7d4dc7b1fc9c1c5adf7cf47f71982d74c",
+        "grype.sarif": "783aafd4369d4bc7f23faf6f290dafa7fbb94ba924f8da9498199f20bd209bfc",
+        "evidence/grype.txt": "cc76b24dce679d431e14d6c370c0f8e628049c15251c9251d08d5e6bbaf978f6",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/input.sha256": "3f8640381befbcfe9485b0e1969ea8a0bfc55d8cefd78c690966cbfa2bfae37d",
+        "evidence/native.json": "e4929ceab6a80e3271584a3eb778defe22dc0d787951fe7d0ad451de146c3e0b",
+        "evidence/source.json": "102604c9b1b9125754e657921eea5c906c99b05340e0a08f2fdf9f2055493b36",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509",
+        "evidence/acquired.txt": "d200bdea18076d9bcdf9d5adf0de5a06478a2a2fa6fb46c79d3d71d3bbe34e10",
+        "evidence/syft.txt": "97de5189963ca9d991140f89339a739a93d2a483e9ef18314370e96844dc1b62",
+        "evidence/table.txt": "feb66e0a6c5fe2c94c87d539539501148f629b736d5a3ae98b378c1e480fd508",
+        "evidence/warm.log": "69f5d166d868cb823dddea72d4cc45e81d711a505abc1e144ce033769efeb0d6",
+        "evidence/inventory.json": "a009fa0a7234ba2a66cc634137aea5b3d8d7368677dd769107dcb88b4baba26e"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "10ebacde0e48de91bb1bfd9c71f547c6a6298a93",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 499,
+      "key_paths": 489,
+      "paths": 35,
+      "components": 15034,
+      "by_type": {
+        "pkg:npm": 461,
+        "unknown": 13218,
+        "pkg:cargo": 1064,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:golang": 34
+      },
+      "raw": 487,
+      "unique": 266,
+      "pairs": 466,
+      "counts": {
+        "High": 299,
+        "fixed": 487,
+        "Critical": 9,
+        "Medium": 149,
+        "Unknown": 10,
+        "Low": 20
+      },
+      "size": 1102797286,
+      "warm": 1.7903098010000065
+    },
+    "native": {
+      "image": "sha256:da495f479d04b8d71ca5c067e0a8951d869be01a7a4d5dadb5185b6d2371d6ae",
+      "platform": "linux/amd64",
+      "machine": "x86_64",
+      "runner": "X64",
+      "server": "linux/amd64",
+      "node": "builder-708de593-9a1b-409b-8cc7-833d170c442b0",
+      "container": "x86_64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        }
+      },
+      "warm_seconds": 1.7903098010000065
+    },
+    "severity": {
+      "Critical": {
+        "raw": 9,
+        "ids": 5,
+        "instances": 9,
+        "locations": 9
+      },
+      "High": {
+        "raw": 299,
+        "ids": 151,
+        "instances": 291,
+        "locations": 299
+      }
+    },
+    "branch": "native-validation/212-uv",
+    "job": 150658037230,
+    "compare_job": 150659284751,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48982391843",
+    "wait_seconds": 3,
+    "job_seconds": 252,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T13:55:44Z",
+        1
+      ],
+      "Build Docker image": [
+        "2026-12-12T13:55:45Z",
+        87
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T13:57:12Z",
+        7
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T13:57:23Z",
+        95
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T13:58:58Z",
+        10
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T13:59:08Z",
+        3
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T13:59:21Z",
+        12
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-docs 24.15.0-1.amzn2023.0.2 noarch",
+      "nodejs24-full-i18n 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-libs 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-npm 11.12.1-1.24.15.0.1.amzn2023.0.2 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.16.0"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.15"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.26.0"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.13.4.dist-info": "uv-0.13.4.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.12.1"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.11"
+      ]
+    }
+  },
+  "225amd64": {
+    "artifact": "16620896178",
+    "bytes": 1901256,
+    "archive_sha256": "d9ff0cacf8098ef3e81c3a6c058326bfe08e9c4363a077f4cc270dc0f077cf18",
+    "metadata": {
+      "arch": "amd64",
+      "checkout_sha": "3dea71c695ad0db29c4a8d4b557c91838b21e1ed",
+      "merge_sha": null,
+      "head_sha": "3dea71c695ad0db29c4a8d4b557c91838b21e1ed",
+      "base_sha": null,
+      "pr": null,
+      "tree": "b3e72ef86898b1a84ebc276825a9c8246bce1441",
+      "repository": "jay34986/DevContainerStaticAnalysis",
+      "repository_id": "971908696",
+      "job": "build-and-scan",
+      "run_id": "48983403904",
+      "attempt": "1",
+      "os": "Linux",
+      "timestamp": 1797084611.6710556,
+      "hashes": {
+        "sbom.json": "0eacd67af3befe70cec58402bd58ed9bac7add956c354dcfa542a6251650619c",
+        "grype.json": "94a37bda1aa679f31fb084d248574a6611ebf5e89852f201059c04c7941d6a25",
+        "grype.sarif": "5cde00f04ad22506af207fa374072084eab960d46ae276ae8dc92cfaf95cd7ac",
+        "evidence/db.json": "e314ff2ba0509a396ac65a27ccefbede570ef44f291cb060f80dea2a04fdf52c",
+        "evidence/native.json": "9059d4f7f02e421f576d4e561d73155e9ee32b7c2d63b26da05524f93a42fa9f",
+        "evidence/input.sha256": "f635363f0755548ce8c5d5e9daf83f4576de5e5a8e38b223cc711100b7aa75b3",
+        "evidence/inventory.json": "9153bcd32aaebf97cfbcfc9aa917822edb2d4fb084e3dd8bef97b76683f7c0f2",
+        "evidence/table.txt": "a72a23d984705192e8659274f42907ba5d28f8ec4156218d42d5e31ec21b3ebe",
+        "evidence/syft.yaml": "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+        "evidence/syft.txt": "97de5189963ca9d991140f89339a739a93d2a483e9ef18314370e96844dc1b62",
+        "evidence/warm.log": "973702e5c01bee2f85eef6a4f663d0af5b03daacf8a1f58d12e33aa117a9b52c",
+        "evidence/db.sha256": "58416c2eb6aef36062d323874d0146909e7f00608f6250300249a75bb02a2706",
+        "evidence/source.json": "68e071a0510a2bbeece57ba34570266920ccb35e73372a3c479615e1688aa9e6",
+        "evidence/acquired.txt": "dc3c0f2227bb5c579dcc562adf70c5d0733eca8b761977f36c6807e1e7f74c73",
+        "evidence/grype.txt": "cc76b24dce679d431e14d6c370c0f8e628049c15251c9251d08d5e6bbaf978f6",
+        "evidence/grype.yaml": "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+      }
+    },
+    "conditions": [
+      "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst?checksum=sha256%3A2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf",
+      "2026-12-12T06:22:59Z",
+      "v6.1.10",
+      {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "b3e72ef86898b1a84ebc276825a9c8246bce1441",
+      "37186000e896c6b94e3f177148bec926128c0ef373c8a8bdcb8558ade3d71a69",
+      "11150d0698006eed34cebee7a7fbdf2203ae26ea06085cc8f1cc73d282c152d8",
+      "b2b2deba550620d856b5f752387cc6923b4680716a53beb58b88981f5545e509"
+    ],
+    "expanded_db": "ce8f2a5a74fa99efe96ec80b18cbc6850fddd711919cc93badfaa3d157a727df",
+    "summary": {
+      "location_occurrences": 427,
+      "key_paths": 417,
+      "paths": 37,
+      "components": 14973,
+      "by_type": {
+        "pkg:npm": 461,
+        "unknown": 13218,
+        "pkg:cargo": 1004,
+        "pkg:rpm": 204,
+        "pkg:pypi": 53,
+        "pkg:golang": 33
+      },
+      "raw": 414,
+      "unique": 267,
+      "pairs": 392,
+      "counts": {
+        "High": 249,
+        "fixed": 414,
+        "Critical": 7,
+        "Medium": 129,
+        "Unknown": 11,
+        "Low": 18
+      },
+      "size": 1125943617,
+      "warm": 1.9452327950000097
+    },
+    "native": {
+      "image": "sha256:f8ef6e807a6833282c418bc328be67845b986151e301c6908bf580177e2ede64",
+      "platform": "linux/amd64",
+      "machine": "x86_64",
+      "runner": "X64",
+      "server": "linux/amd64",
+      "node": "builder-8faad5af-5016-4b88-b4aa-fce9a4be8b400",
+      "container": "x86_64",
+      "observed": {
+        "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal": {
+          "index": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "manifests": {
+            "amd64": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86",
+            "arm64": "sha256:9530dbe29d1e7953e4d1853a6e42596c91bd6ffddf3c1d841d3a4dab695e31ea"
+          }
+        }
+      },
+      "materials": [
+        {
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": {
+            "sha256": "25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61"
+          }
+        }
+      ],
+      "resolved": {
+        "0:builder": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        },
+        "1:": {
+          "base": "public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal",
+          "uri": "pkg:docker/public.ecr.aws/amazonlinux/amazonlinux@2023.11.20260526.0-minimal?platform=linux%2Famd64",
+          "digest": "sha256:25fb18d93f8f27b0812bdc61354ce1fd27f4aea43c5883b23590d1ccf4a35f61",
+          "kind": "index",
+          "selected_manifest": "sha256:a9320f1719a7d56c1f8018ec8f10d6d1078ad7f49c8bf681c5ee9068d10c0c86"
+        }
+      },
+      "warm_seconds": 1.9452327950000097
+    },
+    "severity": {
+      "Critical": {
+        "raw": 7,
+        "ids": 6,
+        "instances": 7,
+        "locations": 8
+      },
+      "High": {
+        "raw": 249,
+        "ids": 150,
+        "instances": 241,
+        "locations": 249
+      }
+    },
+    "branch": "native-validation/212-ghalint-db-recheck",
+    "job": 150661252887,
+    "compare_job": 150662725133,
+    "run": "https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/48983403904",
+    "wait_seconds": 3,
+    "job_seconds": 283,
+    "steps": {
+      "Verify native builder": [
+        "2026-12-12T14:06:13Z",
+        1
+      ],
+      "Build Docker image": [
+        "2026-12-12T14:06:14Z",
+        122
+      ],
+      "Verify native image and measure local cache": [
+        "2026-12-12T14:08:16Z",
+        5
+      ],
+      "Acquire Grype database": [
+        "2026-12-12T14:08:24Z",
+        81
+      ],
+      "Generate SBOM (CycloneDX format)": [
+        "2026-12-12T14:09:45Z",
+        19
+      ],
+      "Scan SBOM with Grype": [
+        "2026-12-12T14:10:04Z",
+        5
+      ],
+      "Run image version, binary and linter tests": [
+        "2026-12-12T14:10:19Z",
+        14
+      ]
+    },
+    "node_rpms": [
+      "nodejs24 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-docs 24.15.0-1.amzn2023.0.2 noarch",
+      "nodejs24-full-i18n 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-libs 24.15.0-1.amzn2023.0.2 x86_64",
+      "nodejs24-npm 11.12.1-1.24.15.0.1.amzn2023.0.2 noarch"
+    ],
+    "installed": {
+      "/opt/node/node_modules/npm/package.json": [
+        "npm",
+        "11.16.0"
+      ],
+      "/opt/node/node_modules/npm/node_modules/undici/package.json": [
+        "undici",
+        "6.26.0"
+      ],
+      "/opt/node/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.15"
+      ],
+      "/root/.local/share/pipx/venvs/uv/lib/python3.14/site-packages/uv-0.11.16.dist-info": "uv-0.11.16.dist-info",
+      "/usr/lib/nodejs24/lib/node_modules/npm/package.json": [
+        "npm",
+        "11.12.1"
+      ],
+      "/usr/lib/nodejs24/lib/node_modules/npm/node_modules/tar/package.json": [
+        "tar",
+        "7.5.11"
+      ]
+    },
+    "integration": {
+      "merge": "f4b9bf79d0fb4c68a0c83a7cb13339172b107f47",
+      "tree": "b3e72ef86898b1a84ebc276825a9c8246bce1441",
+      "base": "324cabd418f70ae0a8ba9cb6949c340398f8b753",
+      "head": "3dea71c695ad0db29c4a8d4b557c91838b21e1ed"
+    }
+  }
+}

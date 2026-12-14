@@ -1,9 +1,15 @@
 """Test module for verifying the Docker image configuration and installed tools."""
 
+import re
+import shlex
 import subprocess
+from collections.abc import Iterator
+from pathlib import Path, PurePosixPath
 
 import pytest
 import testinfra
+from scripts.dependency_versions import COMMANDS, expected_versions, installed_version
+from linter_behavior import LINTER_CASES, LinterCase
 from testinfra.host import Host
 
 
@@ -35,67 +41,18 @@ def host() -> Host:
         subprocess.call([docker_bin, "rm", "-f", docker_id])  # noqa: S603
 
 
-def test_actionlint_is_installed(host: Host) -> None:
-    """Test if actionlint is installed and has the correct version."""
-    cmd = host.run("actionlint --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "1.7.12" in cmd.stdout  # noqa: S101
+@pytest.fixture(scope="session")
+def versions() -> dict[str, str]:
+    """Read the pins once for this image test run."""
+    return expected_versions()
 
 
-def test_ghalint_is_installed(host: Host) -> None:
-    """Test if ghalint is installed and has the correct version."""
-    cmd = host.run("ghalint -v")
-    assert cmd.rc == 0  # noqa: S101
-    assert "1.5.6" in cmd.stdout  # noqa: S101
-
-
-def test_hadolint_is_installed(host: Host) -> None:
-    """Test if hadolint is installed and has the correct version."""
-    cmd = host.run("hadolint --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "2.14.0" in cmd.stdout  # noqa: S101
-
-
-def test_shellcheck_is_installed(host: Host) -> None:
-    """Test if shellcheck is installed and has the correct version."""
-    cmd = host.run("shellcheck --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "0.11.0" in cmd.stdout  # noqa: S101
-
-
-def test_aws_cli_is_installed(host: Host) -> None:
-    """Test if AWS CLI is installed and has the correct version."""
-    cmd = host.run("aws --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "2.34.57" in cmd.stdout  # noqa: S101
-
-
-def test_cfn_lint_is_installed(host: Host) -> None:
-    """Test if cfn-lint is installed and has the correct version."""
-    cmd = host.run("cfn-lint --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "1.51.1" in cmd.stdout  # noqa: S101
-
-
-def test_yamllint_is_installed(host: Host) -> None:
-    """Test if yamllint is installed and has the correct version."""
-    cmd = host.run("yamllint --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "1.38.0" in cmd.stdout  # noqa: S101
-
-
-def test_markdownlint_is_installed(host: Host) -> None:
-    """Test if markdownlint is installed and has the correct version."""
-    cmd = host.run("markdownlint-cli2 --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "0.22.1" in cmd.stdout  # noqa: S101
-
-
-def test_secretlint_is_installed(host: Host) -> None:
-    """Test if secretlint is installed and has the correct version."""
-    cmd = host.run("secretlint --version")
-    assert cmd.rc == 0  # noqa: S101
-    assert "13.0.2" in cmd.stdout  # noqa: S101
+@pytest.mark.parametrize("name", COMMANDS)
+def test_installed_version(host: Host, versions: dict[str, str], name: str) -> None:
+    """Verify the installed tool reports the exact pinned version."""
+    cmd = host.run(COMMANDS[name])
+    assert cmd.rc == 0, cmd.stderr  # noqa: S101
+    assert installed_version(name, cmd.stdout) == versions[name]  # noqa: S101
 
 
 FILE_MODE_EXECUTABLE = 0o755
@@ -113,3 +70,47 @@ def test_binaries_exist(host: Host) -> None:
     for binary in binaries:
         assert host.file(binary).exists  # noqa: S101
         assert host.file(binary).mode == FILE_MODE_EXECUTABLE  # noqa: S101
+
+
+@pytest.fixture
+def lint_workdir(host: Host) -> Iterator[PurePosixPath]:
+    """Create an isolated working directory inside the test container."""
+    directory = PurePosixPath(host.check_output("mktemp -d"))
+    try:
+        yield directory
+    finally:
+        host.check_output("rm -rf -- %s", str(directory))
+
+
+@pytest.mark.parametrize("case", LINTER_CASES, ids=lambda case: case.name)
+@pytest.mark.parametrize("violation", [False, True], ids=("valid", "violation"))
+def test_linter_behavior(
+    host: Host,
+    lint_workdir: PurePosixPath,
+    case: LinterCase,
+    *,
+    violation: bool,
+) -> None:
+    """Run the installed CLI and distinguish rule violations from execution errors."""
+    fixture = lint_workdir / case.filename
+    host.check_output("mkdir -p -- %s", str(fixture.parent))
+    host.check_output(
+        "printf %%s %s > %s",
+        case.invalid if violation else case.valid,
+        str(fixture),
+    )
+    if case.config:
+        source = Path(__file__).resolve().parents[1] / "config" / case.config
+        host.check_output(
+            "printf %%s %s > %s",
+            source.read_text(encoding="utf-8"),
+            str(lint_workdir / case.config),
+        )
+
+    command = shlex.join(("env", f"HOME={lint_workdir}", "LC_ALL=C", *case.command))
+    result = host.run(f"cd %s && {command}", str(lint_workdir))
+    output = f"{result.stdout}\n{result.stderr}"
+    expected_rc = case.violation_rc if violation else 0
+    assert result.rc == expected_rc, output  # noqa: S101
+    if violation:
+        assert re.search(case.diagnostic, output, re.MULTILINE), output  # noqa: S101

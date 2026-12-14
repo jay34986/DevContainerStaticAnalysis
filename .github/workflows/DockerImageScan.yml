@@ -1,89 +1,163 @@
 ---
 name: Build and Scan Docker Image with SBOM
 
-run-name: Build and Scan Docker Image with SBOM on ${{ github.ref_name }}
-
 on:  # yamllint disable-line rule:truthy
-  push:
-    branches:
-      - develop
-    paths:
-      - ".devcontainer/bootstrap-requirements.txt"
-      - ".devcontainer/Dockerfile"
-      - ".devcontainer/requirements.txt"
-      - ".devcontainer/package.json"
+  workflow_call:
+    inputs:
+      architecture:
+        type: string
+        default: amd64
+      delta-side:
+        type: string
+        default: ""
+      benchmark:
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      architecture:
+        type: choice
+        options: [amd64, arm64]
+        default: amd64
+
+permissions: {}
 
 defaults:
   run:
     shell: bash
 
+env:
+  PYTEST_ADDOPTS: ""
+
 jobs:
   build-and-scan:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    name: Build, scan and test the DevContainer
+    runs-on: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    env:
+      ARCH: ${{ inputs.architecture }}
+      EXPECTED_SHA: ${{ inputs.delta-side == 'base' && github.event.pull_request.base.sha || github.sha }}
+      BENCHMARK: ${{ inputs.benchmark }}
+      GRYPE_DB_AUTO_UPDATE: "false"
+    timeout-minutes: 30
     permissions:
       contents: read
-      security-events: write
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        # v6.0.2
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
+          ref: ${{ env.EXPECTED_SHA }}
           persist-credentials: "false"
+      - name: Verify checkout ${{ github.sha }}
+        run: |
+          echo "Expected checkout ${EXPECTED_SHA:-$GITHUB_SHA}"
+          test "$(git rev-parse HEAD)" = "${EXPECTED_SHA:-$GITHUB_SHA}"
 
       - name: Set up Docker Buildx
-        # yamllint disable-line rule:line-length
+        id: builder
         uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5  # v4.1.0
 
+      - name: Verify native builder
+        env:
+          BUILDER: ${{ steps.builder.outputs.name }}
+        run: python3 scripts/native_image.py builder
+
       - name: Build Docker image
-        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf
-        # v7.2.0
+        id: build
+        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf  # v7.2.0
         with:
+          builder: ${{ steps.builder.outputs.name }}
+          platforms: linux/${{ env.ARCH }}
+          no-cache: ${{ inputs.benchmark || false }}
           context: .
           file: .devcontainer/Dockerfile
           tags: dev-container:test
           load: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: ${{ !inputs.benchmark && format('type=gha,scope=devcontainer-{0}', env.ARCH) || '' }}
+          cache-to: >-
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && !inputs.benchmark
+            && format('type=gha,mode=max,scope=devcontainer-{0}', env.ARCH) || '' }}
 
-      - name: Install Testinfra
-        run: |
-          cd /opt
-          python3 -m venv testinfra
-          source testinfra/bin/activate
-          python3 -m pip install pytest-testinfra==10.2.2
+      - name: Verify native image and measure local cache
+        env:
+          BUILD_METADATA: ${{ steps.build.outputs.metadata }}
+        run: python3 scripts/native_image.py image
 
-      - name: Run Testinfra tests
+      - name: Install Syft and Grype
+        working-directory: ${{ runner.temp }}
         run: |
-          source /opt/testinfra/bin/activate
-          py.test -v tests/docker_image_test.py
-          deactivate
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/v1.44.0/install.sh \
+            | sh -s -- -b /usr/local/bin v1.44.0
+          curl -sSfL https://raw.githubusercontent.com/anchore/grype/v0.112.0/install.sh \
+            | sh -s -- -b /usr/local/bin v0.112.0
 
-      - name: Install Syft (SBOM generator)
+      - name: Acquire Grype database
+        working-directory: ${{ runner.temp }}
         run: |
-          curl -sSfL \
-            https://raw.githubusercontent.com/anchore/syft/v1.44.0/install.sh \
-            | sh -s -- -b /usr/local/bin
+          mkdir evidence
+          syft version > evidence/syft.txt
+          grype version > evidence/grype.txt
+          syft config > evidence/syft.yaml
+          grype config > evidence/grype.yaml
+          GRYPE_DB_AUTO_UPDATE=true grype db update
+          date -u +%FT%TZ > evidence/acquired.txt
+          grype db status -o json > evidence/db.json
+          find "$HOME/.cache/grype/db" -name vulnerability.db -exec sha256sum {} \; > evidence/db.sha256
+          test -s evidence/db.sha256
+          cat evidence/{db.json,db.sha256,acquired.txt,syft.txt,grype.txt}
 
       - name: Generate SBOM (CycloneDX format)
+        working-directory: ${{ runner.temp }}
         run: |
-          syft dev-container:test -o cyclonedx-json --scope squashed \
-            > sbom.json
-
-      - name: Install Grype (Vulnerability scanner)
-        run: |
-          curl -sSfL \
-            https://raw.githubusercontent.com/anchore/grype/v0.112.0/install.sh \
-            | sh -s -- -b /usr/local/bin
+          image_id=$(docker image inspect dev-container:test --format '{{.Id}}')
+          syft dev-container:test --source-version "$image_id" --scope squashed \
+            -o cyclonedx-json=sbom.json -o syft-json=syft.json
+          jq '.metadata.component' sbom.json
+          jq -e '.source | {id, name, version, type, metadata: (.metadata | {imageID, architecture, os})}' syft.json > evidence/source.json
+          cat evidence/source.json
+          sha256sum sbom.json > evidence/input.sha256
 
       - name: Scan SBOM with Grype
+        working-directory: ${{ runner.temp }}
         run: |
-          grype --only-fixed sbom:sbom.json -o sarif=grype.sarif
+          grype sbom:sbom.json -o table -o json=grype.json -o sarif=grype.sarif | tee evidence/table.txt
 
-      - name: Upload Grype report
-        if: always() && (hashFiles('grype.sarif') != '')
-        # yamllint disable-line rule:line-length
-        uses: github/codeql-action/upload-sarif@7211b7c8077ea37d8641b6271f6a365a22a5fbfa  # v4.36.0
+      - name: Verify security reports exist
+        working-directory: ${{ runner.temp }}
+        run: |
+          test -s sbom.json && test -s grype.json && test -s grype.sarif
+          sha256sum -c evidence/db.sha256 evidence/input.sha256
+          GITHUB_SHA="$EXPECTED_SHA" python3 "$GITHUB_WORKSPACE/scripts/native_image.py" report
+
+      - name: Store SBOM and scan reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          sarif_file: grype.sarif
+          name: >-
+            ${{ inputs.delta-side && format('delta-{0}-{1}', inputs.delta-side, env.ARCH) ||
+            (inputs.benchmark || env.ARCH == 'arm64') && format('devcontainer-security-{0}', env.ARCH) || 'devcontainer-security' }}
+          overwrite: true
+          path: |
+            ${{ runner.temp }}/evidence/
+            ${{ runner.temp }}/sbom.json
+            ${{ runner.temp }}/grype.json
+            ${{ runner.temp }}/grype.sarif
+          if-no-files-found: error
+
+      - name: Install Testinfra
+        id: install
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/ci-venv"
+          "${RUNNER_TEMP}/ci-venv/bin/python" -m pip install pytest-testinfra==10.2.2
+
+      - name: Collect image tests
+        id: collect
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          source "${RUNNER_TEMP}/ci-venv/bin/activate"
+          python -m pytest -p scripts.ci_pytest -o addopts= --collect-only tests/docker_image_test.py
+
+      - name: Run image version, binary and linter tests
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+        run: |
+          source "${RUNNER_TEMP}/ci-venv/bin/activate"
+          python -m pytest -p scripts.ci_pytest -o addopts= -v tests/docker_image_test.py

@@ -4,12 +4,7 @@ name: Lint and Validate Markdown Files
 run-name: Linting and Validation Markdown Files on ${{ github.ref_name }}
 
 on:  # yamllint disable-line rule:truthy
-  push:
-    branches:
-      - develop
-    paths:
-      - "**/*.md"
-      - "!.github/prompts/*.md"
+  workflow_call:
   workflow_dispatch:
 
 defaults:
@@ -33,5 +28,5 @@ jobs:
         with:
           globs: |
             **/*.md
-            !.github/prompts/*.md
+            !.github/prompts/**/*.md
           config: config/.markdownlint.yml

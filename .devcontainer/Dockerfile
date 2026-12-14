@@ -1,5 +1,5 @@
 # ビルドステージ
-FROM public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal AS builder
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023.12.20261211.0-minimal AS builder
 
 # シェルオプションの設定
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -30,7 +30,7 @@ RUN BUILDARCH=$(uname -m) && \
     fi
 
 # ghalintのダウンロード
-ARG GHALINT_VERSION=1.5.6
+ARG GHALINT_VERSION=1.6.0
 RUN BUILDARCH=$(uname -m) && \
     if [ "${BUILDARCH}" = "x86_64" ]; then \
         curl -LO "https://github.com/suzuki-shunsuke/ghalint/releases/download/v${GHALINT_VERSION}/ghalint_${GHALINT_VERSION}_linux_amd64.tar.gz" && \
@@ -67,8 +67,10 @@ RUN BUILDARCH=$(uname -m) && \
         echo "shellcheck: Unsupported architecture: ${BUILDARCH}"; exit 1; \
     fi
 
+RUN mv "shellcheck-v${SHELLCHECK_VERSION}/shellcheck" /tmp/tools/shellcheck
+
 # 実行環境
-FROM public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260526.0-minimal
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023.12.20261211.0-minimal
 
 # シェルオプションの設定
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -85,7 +87,7 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 COPY --from=builder /tmp/tools/actionlint /usr/local/bin/
 COPY --from=builder /tmp/tools/ghalint /usr/local/bin/
 COPY --from=builder /tmp/tools/hadolint /usr/local/bin/
-COPY --from=builder /tmp/tools/shellcheck-v0.11.0/shellcheck /usr/local/bin/
+COPY --from=builder /tmp/tools/shellcheck /usr/local/bin/
 
 # 開発に必要な基本ツールのインストール
 RUN dnf update -y && \
@@ -95,11 +97,11 @@ RUN dnf update -y && \
     git-2.50.1 \
     glibc-locale-source-2.34 \
     gzip-1.12 \
-    jq-1.7.1 \
+    jq-1.8.1 \
     nodejs24-24.15.0 \
     nodejs24-npm-11.12.1 \
-    python3.14-3.14.4 \
-    python3.14-pip-25.1.1 \
+    python3.14-3.14.10 \
+    python3.14-pip-26.1.1 \
     spal-release-2023 \
     tar-1.34 \
     tree-1.8.0 \

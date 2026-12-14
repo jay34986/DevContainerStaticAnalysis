@@ -5,13 +5,19 @@
 This is a Visual Studio Code (VS Code) DevContainer environment based on Amazon Linux 2023.  
 The DevContainer is configured with Linters and VS Code extensions.
 
+<!-- BEGIN GENERATED SOFTWARE VERSIONS -->
+
 ## DevContainer Base Image
 
-- public.ecr.aws/amazonlinux/amazonlinux:2023.9.20250929.0-minimal
-  - Using Amazon Linux 2023 minimal image
+- `public.ecr.aws/amazonlinux/amazonlinux:2023.12.20261211.0-minimal`
+  - Using Amazon Linux 2023 minimal image for the runtime stage
   - Using `dnf` as package manager
 
 ## Software Explicitly Installed in DevContainer
+
+The tables list versions requested by the build definitions. RPM releases and builds within
+those versions, unpinned packages, transitive dependencies, and libraries bundled by tools
+are resolved by the build or by upstream tools.
 
 ### Downloaded via curl command
 
@@ -19,7 +25,7 @@ The DevContainer is configured with Linters and VS Code extensions.
 | --- | ---: | --- |
 | actionlint | 1.7.12 | Linter for GitHub Actions |
 | awscli | 2.34.57 | AWS CLI |
-| ghalint | 1.5.6 | Linter for GitHub Actions |
+| ghalint | 1.6.0 | Linter for GitHub Actions |
 | hadolint | 2.14.0 | Linter for Dockerfile |
 | shellcheck | 0.11.0 | Linter for Bash |
 
@@ -28,15 +34,16 @@ The DevContainer is configured with Linters and VS Code extensions.
 | Software | Version | Notes |
 | --- | ---: | --- |
 | markdownlint-cli2 | 0.22.1 | Linter for Markdown |
-| npm | 11.15.0 | Node.js package manager |
+| npm | 11.19.0 | Local Node.js package manager in `/opt/node` |
 | SecretLint | 13.0.2 | Secret detection tool |
+| `@secretlint/secretlint-rule-preset-recommend` | 13.0.2 | Recommended rules for SecretLint |
 
 ### Installed via pipx command
 
 | Software | Version | Notes |
 | --- | ---: | --- |
 | cfn-lint | 1.51.1 | Linter for CloudFormation |
-| uv | 0.11.16 | Python package and project manager |
+| uv | 0.13.15 | Python package and project manager |
 | yamllint | 1.38.0 | Linter for YAML |
 
 ### Installed via pip command
@@ -56,17 +63,20 @@ The DevContainer is configured with Linters and VS Code extensions.
 | git | 2.50.1 | Git command |
 | glibc-locale-source | 2.34 | Source for generating locale data |
 | gzip | 1.12 | Compression tool |
-| jq | 1.7.1 | JSON processor |
+| jq | 1.8.1 | JSON processor |
 | nodejs24 | 24.15.0 | Node.js runtime |
-| nodejs24-npm | 11.12.1 | Node.js package manager (standard npm package manager) |
-| python3.14 | 3.14.4 | Python 3.14 |
-| python3.14-pip | 25.1.1 | pip for Python 3.14 |
+| nodejs24-npm | 11.12.1 | System Node.js package manager (`/usr/bin/npm`) |
+| python3.14 | 3.14.10 | Python runtime |
+| python3.14-pip | 26.1.1 | OS-provided pip for Python |
 | ripgrep | 14.1.1 | Fast text search tool |
+| spal-release | 2023 | SPAL repository configuration |
 | tar | 1.34 | Archive tool |
 | tree | 1.8.0 | File system tree viewer |
 | unzip | 6.0 | Decompression tool |
 | which | 2.21 | Display file path |
 | xz | 5.2.5 | Compression tool |
+
+<!-- END GENERATED SOFTWARE VERSIONS -->
 
 ## VS Code Extensions Used in DevContainer
 
