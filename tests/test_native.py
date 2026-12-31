@@ -177,6 +177,23 @@ def test_differences(case):
         assert diff == {}
 
 
+# Synthetic build graph only. Never copy the checkout's Dockerfile or derive its pin here.
+DOCKERFILE = b"FROM example:1 AS builder\nFROM example:1\n"
+DOCKERFILE_SHA256 = "290fd12565590b0b5fb0b4206520f4217d52c657deb06de55d2a2f2cddcc36e1"
+
+
+def synthetic_checkout(tmp_path, monkeypatch):
+    root = tmp_path / "checkout"
+    path = root / ".devcontainer/Dockerfile"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(DOCKERFILE)
+    # delta_evidence.rules hashes the actual comparison code and workflows relative to cwd.
+    for name in ("scripts", ".github"):
+        (root / name).symlink_to(Path(__file__).resolve().parents[1] / name, target_is_directory=True)
+    monkeypatch.chdir(root)
+    return path
+
+
 @pytest.mark.parametrize("bad", [
     None, "zero", "arch", "sha", "missing", "digest", "db", "invalid_db", "scanner", "attempt",
     "repository_id", "repository", "tree", "run_id", "head_sha", "base_sha", "merge_sha", "pr", "git",
@@ -184,8 +201,13 @@ def test_differences(case):
     "matches", "malformed", "input", "platform", "index", "artifact_version", "cdx_version", "settings",
 ])
 def test_compare(tmp_path, monkeypatch, bad):
+    compare_fixture(tmp_path, monkeypatch, bad)
+
+
+def compare_fixture(tmp_path, monkeypatch, bad=None):
     from scripts import native_reports
 
+    synthetic_checkout(tmp_path, monkeypatch)
     event = tmp_path / "event.json"
     native.save(event, {})
     for key, value in dict(SHA="sha", RUN_ID="123", RUN_ATTEMPT="1", REPOSITORY="sample/repo",

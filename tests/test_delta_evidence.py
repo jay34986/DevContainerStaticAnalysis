@@ -12,6 +12,7 @@ from zipfile import BadZipFile, ZipFile
 
 import pytest
 import test_merge_evidence as fixtures
+import test_native
 from scripts import delta_evidence as e, delta_scan as scan
 from scripts.jev_review import ReviewError
 
@@ -213,14 +214,59 @@ def test_transport(monkeypatch):
             assert not opener.open.call_args.args[0].has_header("Authorization")
 
 
+def mock_checkout(monkeypatch, subject, base_dockerfile, config):
+    base = subject["base_sha"]
+    outputs = {
+        ("git", "show", "-s", "--format=%P", "HEAD"): base + " " + subject["head_sha"],
+        ("git", "rev-parse", base + "^{tree}"): fixtures.BASE,
+        ("git", "show", base + ":.devcontainer/Dockerfile"): base_dockerfile.decode().strip(),
+        ("git", "ls-tree", base, str(e.delta.CONFIG)): str(e.delta.CONFIG),
+        ("git", "show", base + ":" + str(e.delta.CONFIG)): json.dumps(config),
+    }
+    monkeypatch.setattr(scan.native_reports, "checkout", lambda: subject)
+    monkeypatch.setattr(scan, "run", lambda *args: outputs[args])
+
+
+@pytest.mark.parametrize("case", ["identity", "rules", "byte", "unreviewed"])
+def test_replay_context(tmp_path, monkeypatch, case):
+    path = test_native.synthetic_checkout(tmp_path, monkeypatch)
+    if case != "unreviewed":
+        monkeypatch.setattr(scan, "DOCKERFILE", test_native.DOCKERFILE_SHA256)
+    config = dict(version=1, exceptions=[])
+    target = dict(base_sha=fixtures.BASE)
+    doc = dict(identity=target, rules=e.rules(config))
+    if case == "byte":
+        path.write_bytes(test_native.DOCKERFILE.replace(b":1", b":2", 1))
+    elif case in ("identity", "rules"):
+        doc[case] = {}
+    result = tmp_path / "vulnerability-delta"
+    result.mkdir()
+    (result / "delta.json").write_bytes(e.encode(doc))
+    with pytest.raises(ReviewError, match="^evaluation context$"):
+        e.replay(tmp_path, target, {}, {}, config, NOW, None)
+
+
+@pytest.mark.parametrize("case,reason", [("unreviewed", "unreviewed build graph"), ("base", "Dockerfile changed")])
+def test_inputs_dockerfile(tmp_path, monkeypatch, case, reason):
+    test_native.synthetic_checkout(tmp_path, monkeypatch)
+    base = test_native.DOCKERFILE
+    if case == "base":
+        monkeypatch.setattr(scan, "DOCKERFILE", test_native.DOCKERFILE_SHA256)
+        base += b"# base only"
+    mock_checkout(monkeypatch, dict(base_sha=fixtures.BASE, head_sha=fixtures.HEAD), base, {})
+    with pytest.raises(ValueError, match=f"^{reason}$"):
+        scan.inputs(tmp_path)
+
+
 @pytest.mark.parametrize("case", ["empty", "valid", "expired", "tampered", "missing_key", "wrong_target", "resolved"])
 def test_six_receipts(tmp_path, monkeypatch, api, case):
     """Exercise the protected adapter with a synthetic API and reduced #211 archives."""
     import shutil
-    import test_native
+
+    monkeypatch.setattr(scan, "DOCKERFILE", test_native.DOCKERFILE_SHA256)
 
     gh, pages = api
-    test_native.test_compare(tmp_path, monkeypatch, None)
+    test_native.compare_fixture(tmp_path, monkeypatch)
     row = dict(number=1, candidate_status="candidate", triage=dict(files=[dict(filename=fixtures.PATH)],
                pr=dict(base=dict(sha=fixtures.BASE), head=dict(sha=fixtures.HEAD))))
     target = e.ev.subject(row, fixtures.BASE, fixtures.MERGE)
@@ -231,7 +277,6 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
     normal = dict(info, run_id=234, tree_sha=trees["merge"], jobs={e.NORMAL_JOB: 999})
     regular = dict(archives["delta-merge-amd64"], id=200, run_id=234, name=e.NORMAL)
     result = tmp_path / "vulnerability-delta"
-    reports = {}
     for name in [*archives, e.NORMAL]:
         if name == "vulnerability-delta":
             continue
@@ -245,11 +290,6 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
         path.write_bytes(e.encode(meta))
         if name == e.NORMAL:
             (folder / "evidence/warm.log").unlink()
-            continue
-        conditions = scan.compare_native.read(folder, cpu, subject)[0]
-        native = json.loads((folder / "evidence/native.json").read_bytes())
-        reports[name] = dict(subject=subject, settings=conditions[5:], hashes=meta["hashes"],
-                             **{k: native[k] for k in ("observed", "resolved", "image")})
 
     # Exercise the workflow entry point with deterministic substitutes for Git,
     # native collection, database import and the scanner binary.
@@ -292,8 +332,7 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
                                      config=e.digest(data["descriptor"]["configuration"]))
 
     e.delta.CONFIG.write_bytes(e.encode(config))
-    monkeypatch.setattr(scan, "inputs", lambda root: reports)
-    monkeypatch.setattr(scan, "run", lambda *args: json.dumps(config))
+    mock_checkout(monkeypatch, e.checkout(target, info, trees["merge"], "merge"), test_native.DOCKERFILE, config)
     monkeypatch.setattr(scan, "database", lambda *args: db)
     monkeypatch.setattr(scan, "unchanged", lambda db: None)
     monkeypatch.setattr(scan, "scan", rescan)
@@ -331,8 +370,10 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
             observation = e.binding(target, trees, config, normal if name == e.NORMAL else info, meta)
             receipts[name] = e.issue(observation, data, key, NOW)
         if outcome == doc["outcome"]:
-            if case in ("expired", "tampered", "missing_key", "wrong_target"):
-                with pytest.raises((ReviewError, ValueError)):
+            errors = {"expired": "exception scope/time", "tampered": "signature",
+                      "missing_key": "approval key", "wrong_target": "target"}
+            if case in errors:
+                with pytest.raises((ReviewError, ValueError), match=f"^{errors[case]}$"):
                     collect()
                 continue
             record = collect()
