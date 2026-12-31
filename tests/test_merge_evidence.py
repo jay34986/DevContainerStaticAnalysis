@@ -150,14 +150,22 @@ def test_ambiguous(responses, change):
 
 
 @pytest.mark.parametrize("change", [
-    "failure", "cancelled", "timed_out", "skipped", "neutral", "missing", "attempt", "run", "pending", "surprise",
+    "legacy", "arm_attempt", "arm_run", "arm_failed", "failure", "cancelled", "timed_out", "skipped", "neutral", "missing", "attempt", "run", "pending", "surprise",
     "checkout", "readme", "lint", "gate", "changes", "partial_actions",
 ])
 def test_jobs(change):
     items = jobs()
-    changes, unit, image, _, gate = items[:5]
+    changes, unit, image, arm, _, gate = items[:6]
     if change in ("checkout", "readme", "lint"):
         unit["steps"].pop({"checkout": 1, "readme": 2, "lint": 3}[change])
+    elif change == "legacy":
+        items.remove(arm)
+    elif change == "arm_attempt":
+        arm["run_attempt"] = 1
+    elif change == "arm_run":
+        arm["run_id"] = 124
+    elif change == "arm_failed":
+        arm["conclusion"] = "failure"
     elif change == "missing":
         items.remove(image)
     elif change == "attempt":
@@ -169,7 +177,7 @@ def test_jobs(change):
     elif change == "surprise":
         items[-1]["conclusion"] = "success"
     elif change == "partial_actions":
-        items[6]["name"] = "actions / Actionlint"
+        items[7]["name"] = "actions / Actionlint"
     elif change in ("changes", "gate"):
         (changes if change == "changes" else gate)["conclusion"] = "failure"
     else:

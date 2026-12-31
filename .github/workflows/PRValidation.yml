@@ -88,6 +88,15 @@ jobs:
       contents: read
     uses: ./.github/workflows/DockerImageScan.yml
 
+  image_arm64:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.image != 'false') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/DockerImageScan.yml
+    with:
+      architecture: arm64
+
   dockerfile:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.dockerfile != 'false') }}
@@ -125,7 +134,7 @@ jobs:
 
   gate:
     name: PR Validation Gate
-    needs: [changes, unit, image, dockerfile, actions, markdown, shell, yaml]
+    needs: [changes, unit, image, image_arm64, dockerfile, actions, markdown, shell, yaml]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -156,9 +165,9 @@ jobs:
           failed = not valid_plan
           if not valid_plan:
               print(f"Change detection failed or returned an incomplete plan ({decision.get('result', 'missing')})")
-          for job in required_jobs:
+          for job in (*required_jobs, "image_arm64"):
               result = jobs.get(job, {}).get("result", "missing")
-              required = not valid_plan or plan[job] == "true"
+              required = not valid_plan or plan["image" if job == "image_arm64" else job] == "true"
               if not required and result == "skipped":
                   print(f"{job}: not required (skipped)")
               else:

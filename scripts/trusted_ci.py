@@ -19,6 +19,7 @@ JOBS = {
     "Determine required CI jobs": "changes",
     "unit / Docker-free unit tests": "unit",
     "image / Build, scan and test the DevContainer": "image",
+    "image_arm64 / Build, scan and test the DevContainer": "image_arm64",
     "dockerfile / Hadolint": "dockerfile",
     "PR Validation Gate": "gate",
     "Publish Grype SARIF on develop": "publish",
@@ -173,7 +174,7 @@ def verify_jobs(jobs, target, run, paths):
     ids = {}
     for name, logical in expected.items():
         job = by_name[name]
-        required = logical in plan | {"changes", "gate"}
+        required = logical in plan | {"changes", "gate", "image_arm64"}
         require(job["status"] == "completed" and job["conclusion"] == ("success" if required else "skipped"),
                 "job_result")
         require(positive(job["run_id"]) == run["id"] and positive(job["run_attempt"]) == run["run_attempt"]
