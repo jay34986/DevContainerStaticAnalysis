@@ -26,6 +26,28 @@ def save(path, obj):
     path.write_text(json.dumps(obj, indent=2))
 
 
+DOCKERFILE = Path(".devcontainer/Dockerfile")
+
+
+def git_dockerfile(commit):
+    entry = run("git", "ls-tree", commit, "--", str(DOCKERFILE))
+    mode, kind, blob, path = entry.split()
+    require((mode, kind, path) == ("100644", "blob", str(DOCKERFILE)), "Dockerfile mode")
+    return blob, subprocess.check_output(["git", "cat-file", "blob", blob])
+
+
+def docker_identity(source):
+    blob, data = source
+    return dict(blob=blob, sha256=hashlib.sha256(data).hexdigest())
+
+
+def build_input(commit):
+    source = git_dockerfile(commit)
+    require(not DOCKERFILE.is_symlink() and DOCKERFILE.is_file() and not DOCKERFILE.stat().st_mode & 0o111
+            and DOCKERFILE.read_bytes() == source[1], "Dockerfile build input")
+    return source
+
+
 def external_stages(dockerfile):
     """Accept literal tagged FROMs. Reject syntax we cannot bind to a material."""
     aliases = set()
@@ -102,9 +124,10 @@ def builder(arch, root):
     nodes = re.findall(r"^Name:\s+(\S+)", info, re.M)
     require(nodes == [name, name + "0"] and re.findall(r"^Endpoint:\s+(\S+)", info, re.M)
             in (["default"], ["unix:///var/run/docker.sock"]) and "docker-container" in info, "builder")
-    stages = external_stages(Path(".devcontainer/Dockerfile").read_text())
+    source = build_input(os.environ["EXPECTED_SHA"])
+    stages = external_stages(source[1].decode())
     observed = {base: observe(base) for base in sorted(set(stages.values()))}
-    save(root / "native.json", dict(builder=name, node=nodes[1], inspect=info, server=server,
+    save(root / "native.json", dict(dockerfile=docker_identity(source), builder=name, node=nodes[1], inspect=info, server=server,
          runner=runner, machine=machine, arch=arch, stages=stages, observed=observed,
          docker=run("docker", "version"),
          buildx=run("docker", "buildx", "version"), python=run("python3", "-V"),
@@ -126,6 +149,7 @@ def image(arch, root):
     require(platform == "linux/" + arch and inspect["Id"] == meta["containerimage.config.digest"], platform)
     cmd = ["docker", "run", "--rm", TAG]
     require(run(*cmd, "uname", "-m") == ARCHES[arch][1], "container")
+    require(data["dockerfile"] == docker_identity(build_input(os.environ["EXPECTED_SHA"])), "build input changed")
     materials = meta["buildx.build.provenance"]["materials"]
     data.update(materials=materials, resolved=resolved_bases(arch, data["stages"], data["observed"], materials))
     binaries = {}

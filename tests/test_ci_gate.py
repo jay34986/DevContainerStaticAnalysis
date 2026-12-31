@@ -27,7 +27,7 @@ def gate_job(workflow_jobs):
 
 def test_gate_runs_without_checkout_or_token_permissions(gate_job):
     assert gate_job["permissions"] == {}
-    assert set(gate_job["needs"]) == JOBS | {"changes"}
+    assert set(gate_job["needs"]) == JOBS | {"changes", "image_arm64"}
     assert all("uses" not in step for step in gate_job["steps"])
 
 
@@ -53,6 +53,7 @@ def run_gate(gate_job, cwd, jobs_json):
 
 def gate_inputs(plan, **results):
     jobs = {job: {"result": "success" if plan[job] == "true" else "skipped"} for job in JOBS}
+    jobs["image_arm64"] = jobs["image"].copy()
     jobs.update({job: {"result": result} for job, result in results.items()})
     jobs.setdefault("changes", {"result": "success"})["outputs"] = plan
     return json.dumps(jobs)
@@ -216,6 +217,7 @@ def test_gate_job_results(gate_job, tmp_path, required, result, extra, expected,
         job: {"result": "success" if job in required else "skipped"}
         for job in JOBS
     }
+    jobs["image_arm64"] = jobs["image"].copy()
     jobs["changes"] = {
         "result": "success",
         "outputs": {job: str(job in required).lower() for job in JOBS},
@@ -235,6 +237,7 @@ def test_gate_rejects_invalid_output_flags(gate_job, tmp_path, flag):
     jobs = {job: {"result": "success"} for job in JOBS}
     plan = dict.fromkeys(JOBS, "true")
     plan["image"] = flag
+    jobs["image_arm64"] = jobs["image"].copy()
     jobs["changes"] = {"result": "success", "outputs": plan}
     execution = run_gate(gate_job, tmp_path, json.dumps(jobs))
     assert execution.returncode == 1, execution.stdout + execution.stderr
@@ -250,3 +253,24 @@ def test_gate_rejects_invalid_json(gate_job, tmp_path, jobs_json, message):
     execution = run_gate(gate_job, tmp_path, jobs_json)
     assert execution.returncode == 1, execution.stdout + execution.stderr
     assert message in execution.stderr
+
+
+@pytest.mark.parametrize("cpu", ["image", "image_arm64"])
+@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped", "missing"])
+def test_cpu(gate_job, tmp_path, cpu, result):
+    jobs = json.loads(gate_inputs(dict.fromkeys(JOBS, "true")))
+    if result == "missing":
+        del jobs[cpu]
+    else:
+        jobs[cpu]["result"] = result
+    execution = run_gate(gate_job, tmp_path, json.dumps(jobs))
+    assert execution.returncode == 1 and f"{cpu}: {result}" in execution.stdout
+
+
+def test_image_jobs(workflow_jobs):
+    amd = workflow_jobs["image"]
+    assert "needs.changes.outputs.image" in amd["if"] and "with" not in amd
+    assert workflow_jobs["image_arm64"] == {**amd, "with": {"architecture": "arm64"}}
+    publish = workflow_jobs["publish-sarif"]
+    assert publish["needs"] == "image"
+    assert publish["steps"][1]["with"]["name"] == "devcontainer-security"

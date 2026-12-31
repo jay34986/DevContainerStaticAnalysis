@@ -130,8 +130,9 @@ def checkout(target, info, tree, side):
 def replay(root, target, trees, info, config, now, approval_key):
     result = root / "vulnerability-delta"
     doc = json.loads((result / "delta.json").read_bytes(), object_pairs_hook=unique)
+    source = scan.git_dockerfile(target["base_sha"])
     require(encode(doc["identity"]) == encode(target) and doc["rules"] == rules(config)
-            and scan.sha256(Path(".devcontainer/Dockerfile")) == scan.DOCKERFILE, "evaluation context")
+            and scan.DOCKERFILE.read_bytes() == source[1] and not scan.DOCKERFILE.is_symlink(), "evaluation context")
     reports, db = doc["reports"], doc["db"]
     scan.conditions(reports)
     status, distribution = db["status"], db["distribution"]
@@ -147,10 +148,11 @@ def replay(root, target, trees, info, config, now, approval_key):
             name = f"delta-{side}-{cpu}"
             report, folder, output = reports[name], root / name, result / name
             subject = checkout(target, info, trees[side], side)
-            conditions = scan.compare_native.read(folder, cpu, subject)[0]
+            conditions = scan.compare_native.read(folder, cpu, subject, source)[0]
             native = json.loads((folder / "evidence/native.json").read_bytes())
             metadata = json.loads((folder / "evidence/metadata.json").read_bytes())
-            require(report["subject"] == subject and report["hashes"] == metadata["hashes"]
+            require(report["subject"] == subject and report["dockerfile"] == scan.docker_identity(source)
+                    and report["hashes"] == metadata["hashes"]
                     and report["settings"] == conditions[5:] and all(report[k] == native[k] for k in
                     ("image", "observed", "resolved")), "native report")
             hashes = {p.name: scan.sha256(p) for p in output.iterdir()}
@@ -192,7 +194,7 @@ def verify(gh, row, develop, download, receipts, key, approval_key=None, clock=e
             if name == NORMAL:
                 unpack(data, root / name, FILES - {"evidence/warm.log"})
                 subject = checkout(target, normal, trees["merge"], "merge")
-                scan.compare_native.read(root / name, "amd64", subject, benchmark=False)
+                scan.compare_native.read(root / name, "amd64", subject, scan.git_dockerfile(develop), benchmark=False)
             else:
                 unpack(data, root / name, OUTPUT if name == "vulnerability-delta" else FILES)
         doc = replay(root, target, trees, info, config, clock(), approval_key)

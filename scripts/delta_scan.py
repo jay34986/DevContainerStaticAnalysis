@@ -12,13 +12,14 @@ from tempfile import TemporaryDirectory
 from time import monotonic
 
 from . import compare_native, native_reports, vulnerability_delta as delta
-from .native_image import require, run, save
+from .native_image import DOCKERFILE, build_input, docker_identity, git_dockerfile, require, run, save
 from .jev_evidence import digest, unique
 from .dependabot_triage import timestamp
 
 ROOT = "https://grype.anchore.io/databases/v6/"
-# Only this reviewed literal FROM/internal COPY graph is in the candidate scope.
-DOCKERFILE = "39ad0d8e0dd27f1e7abe1af581689b67eed2c11b9cff33f75bf1fd9403f5e4dd"
+FROM = re.compile(rb"^FROM public[.]ecr[.]aws/amazonlinux/amazonlinux:"
+                  rb"(2023[.](?:0|[1-9][0-9]*)[.]20[0-9]{6}[.](?:0|[1-9][0-9]*)-minimal)"
+                  rb"( AS builder)?$", re.M)
 SIDES = ("base", "merge")
 
 
@@ -83,39 +84,67 @@ def scan(folder, output, db, env, expected):
                                    hashes={p.name: sha256(p) for p in output.iterdir()})
 
 
+def release(data):
+    lines = list(FROM.finditer(data))
+    require([m[2] for m in lines] == [b" AS builder", None]
+            and len(re.findall(rb"^\s*FROM\b", data, re.I | re.M)) == 2, "Dockerfile stages")
+    tag = lines[0][1]
+    require(lines[1][1] == tag, "unsynchronized tags")
+    _, series, date, revision = tag.removesuffix(b"-minimal").split(b".")
+    return lines, (int(series), datetime.strptime(date.decode(), "%Y%m%d"), int(revision))
+
+
+def check_update(before, after):
+    (builder, runtime), old = release(before)
+    lines, new = release(after)
+    require(new > old and new[1] >= old[1], "release order")
+    tag = lines[0][1]
+    expected = (before[:builder.start(1)] + tag + before[builder.end(1):runtime.start(1)]
+                + tag + before[runtime.end(1):])
+    require(after == expected, "Dockerfile changed")
+
+
 def inputs(root):
     target = native_reports.checkout()
     base, head = run("git", "show", "-s", "--format=%P", "HEAD").split()
     require([base, head] == [target["base_sha"], target["head_sha"]], "parents")
     tree = run("git", "rev-parse", base + "^{tree}")
-    require(sha256(Path(".devcontainer/Dockerfile")) == DOCKERFILE, "unreviewed build graph")
-    require(run("git", "show", base + ":.devcontainer/Dockerfile") ==
-            Path(".devcontainer/Dockerfile").read_text().strip(), "Dockerfile changed")
+    sources = dict(base=git_dockerfile(base), merge=build_input(target["checkout_sha"]))
+    docker_update = sources["base"] != sources["merge"]
+    if docker_update:
+        paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
+                                         base, target["checkout_sha"], "--"])
+        require(paths == str(DOCKERFILE).encode() + b"\0", "mixed Dockerfile change")
+        check_update(sources["base"][1], sources["merge"][1])
     reports = {}
     for cpu in delta.CPUS:
         for side in SIDES:
             key = f"delta-{side}-{cpu}"
             folder = root / key
             subject = dict(target, checkout_sha=base, merge_sha=base, tree=tree) if side == "base" else target
-            conditions = compare_native.read(folder, cpu, subject)[0]
+            conditions = compare_native.read(folder, cpu, subject, sources[side])[0]
             meta, native = [json.loads((folder / "evidence" / name).read_bytes(), object_pairs_hook=unique)
                             for name in ("metadata.json", "native.json")]
-            reports[key] = dict(subject=subject, hashes=meta["hashes"], image=native["image"],
+            reports[key] = dict(subject=subject, dockerfile=docker_identity(sources[side]), hashes=meta["hashes"], image=native["image"],
                                 resolved=native["resolved"], settings=conditions[5:], observed=native["observed"])
-    return reports
+    return reports, docker_update
 
 
-def conditions(reports):
+def conditions(reports, *, docker_update=False):
     require(set(reports) == {f"delta-{s}-{c}" for s in SIDES for c in delta.CPUS}, "missing report")
+    for side in SIDES:
+        left, right = [reports[f"delta-{side}-{cpu}"] for cpu in delta.CPUS]
+        require(left["observed"] == right["observed"], "cross-CPU index")
     for cpu in delta.CPUS:
         a, b = [reports[f"delta-{s}-{cpu}"] for s in SIDES]
-        for key in ("resolved", "observed", "settings"):
-            require(a[key] == b[key], key)
+        require(a["settings"] == b["settings"], "settings")
+        if not docker_update:
+            require(a["resolved"] == b["resolved"] and a["observed"] == b["observed"], "base drift")
     require(len({r["rescan"]["config"] for r in reports.values()}) == 1, "config")
 
 
 def main(root, output):
-    reports = inputs(root)
+    reports, docker_update = inputs(root)
     output.mkdir()
     with TemporaryDirectory() as directory:
         work = Path(directory)
@@ -126,7 +155,7 @@ def main(root, output):
         matches = {}
         for name, report in reports.items():
             matches[name], report["rescan"] = scan(root / name, output / name, db, env, report["hashes"]["sbom.json"])
-        conditions(reports)
+        conditions(reports, docker_update=docker_update)
         start = monotonic()
         changes = []
         for cpu in delta.CPUS:

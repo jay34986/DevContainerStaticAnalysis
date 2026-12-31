@@ -71,6 +71,8 @@ def test_binary(arch, machine, other):
 def test_builder(tmp_path, monkeypatch, bad):
     monkeypatch.setenv("RUNNER_ARCH", "X64" if bad == "runner" else "ARM64")
     monkeypatch.setenv("BUILDER", "local")
+    monkeypatch.setenv("EXPECTED_SHA", "sha")
+    monkeypatch.setattr(native, "build_input", lambda commit: ("blob", DOCKERFILE))
     monkeypatch.delenv("DOCKER_HOST", raising=False)
     data = iter(["x86_64" if bad == "host" else "aarch64", "default",
                  "tcp://remote" if bad == "context" else "unix:///var/run/docker.sock",
@@ -208,6 +210,7 @@ def compare_fixture(tmp_path, monkeypatch, bad=None):
     from scripts import native_reports
 
     synthetic_checkout(tmp_path, monkeypatch)
+    monkeypatch.setattr(compare_native, "build_input", lambda commit: ("blob", DOCKERFILE))
     event = tmp_path / "event.json"
     native.save(event, {})
     for key, value in dict(SHA="sha", RUN_ID="123", RUN_ATTEMPT="1", REPOSITORY="sample/repo",
@@ -278,7 +281,8 @@ def compare_fixture(tmp_path, monkeypatch, bad=None):
         native.save(evidence / "source.json", source)
         native.save(evidence / "inventory.json", {})
         native.save(evidence / "db.json", status)
-        native.save(evidence / "native.json", dict(arch=arch, image=digest("a"), stages=stages, observed=observed,
+        native.save(evidence / "native.json", dict(dockerfile=dict(blob="blob", sha256=DOCKERFILE_SHA256),
+                    arch=arch, image=digest("a"), stages=stages, observed=observed,
                     materials=materials, resolved=native.resolved_bases(arch, stages, observed, materials),
                     platform="linux/" + ("other" if bad == "platform" else arch), size=1, warm_seconds=2, rpms=[]))
         for name in ("table.txt", "syft.yaml", "grype.yaml", "warm.log", "acquired.txt"):

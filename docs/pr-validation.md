@@ -118,7 +118,7 @@ SARIF の公開は信頼済み develop 上の別ジョブで、その結果は�
 現段階では検出件数・重大度による機械的な失敗を設定しません。従来も検出による
 失敗条件がなく、比較可能なベースラインと承認済み例外台帳がまだないためです。
 この間は、同一 Grype DB で得たベースと PR の結果を可能な範囲で比較し、
-**新規・悪化した High/Critical で修正可能な指摘**をマージ前レビューの優先対象とします。
+**修正状態を問わず新規・悪化した High/Critical**をマージ前レビューの優先対象とします。
 既存・修正未提供の High/Critical も影響と緩和策を評価し、担当者と再評価期限を記録します。
 例外は個別の Issue に CVE、パッケージ、対象バージョン、理由、緩和策、承認者と期限を記録し、
 全結果を表示したままレビューします。期限切れは再審査します。
@@ -134,13 +134,13 @@ Dockerfile はダウンロード先を `x86_64` / `aarch64` で切り替えま�
 ネイティブでビルドと Testinfra を試行でき、標準ランナーの利用料は無料です。
 ビルド・イメージ読込・スキャン・テストをもう 1 つのランナーで行うため、
 使用ランナー時間・キャッシュ・同時実行枠の消費は増加します。並列のため待ち時間は実測が必要です。
-rpm/バイナリの配布状況、サードパーティ Action、スキャン、コールドビルド時間を
-未検証のため、この PR の必須ジョブへの追加は見送ります。
-後続 Issue で手動 arm64 を実行し、amd64 と比較したうえで必須化を判断します。
+image 判定が true のとき image と image_arm64 の両方で同じ 33 件の成功を要求します。
+false の場合は両方の skip を要求します。arm64 の結果は devcontainer-security-arm64 に保存し、
+develop の SARIF 登録には従来の devcontainer-security を使います。
 
 - [GitHub ホストランナーの仕様と公開リポジトリの利用条件](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
 ## 検証用 SHA の記録
 
-changes、unit、image、dockerfile は checkout 直後に HEAD と GITHUB_SHA を照合する。
+changes、unit、image、image_arm64、dockerfile は checkout 直後に HEAD と GITHUB_SHA を照合する。
 [証拠診断](trusted-ci.md) は固定定義と SHA を含む成功ステップを照合する。権限、イベント、Secrets は変更しない。

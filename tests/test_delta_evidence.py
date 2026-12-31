@@ -219,10 +219,11 @@ def mock_checkout(monkeypatch, subject, base_dockerfile, config):
     outputs = {
         ("git", "show", "-s", "--format=%P", "HEAD"): base + " " + subject["head_sha"],
         ("git", "rev-parse", base + "^{tree}"): fixtures.BASE,
-        ("git", "show", base + ":.devcontainer/Dockerfile"): base_dockerfile.decode().strip(),
         ("git", "ls-tree", base, str(e.delta.CONFIG)): str(e.delta.CONFIG),
         ("git", "show", base + ":" + str(e.delta.CONFIG)): json.dumps(config),
     }
+    monkeypatch.setattr(scan, "git_dockerfile", lambda commit: ("blob", base_dockerfile))
+    monkeypatch.setattr(scan, "build_input", lambda commit: ("blob", scan.DOCKERFILE.read_bytes()))
     monkeypatch.setattr(scan.native_reports, "checkout", lambda: subject)
     monkeypatch.setattr(scan, "run", lambda *args: outputs[args])
 
@@ -230,8 +231,8 @@ def mock_checkout(monkeypatch, subject, base_dockerfile, config):
 @pytest.mark.parametrize("case", ["identity", "rules", "byte", "unreviewed"])
 def test_replay_context(tmp_path, monkeypatch, case):
     path = test_native.synthetic_checkout(tmp_path, monkeypatch)
-    if case != "unreviewed":
-        monkeypatch.setattr(scan, "DOCKERFILE", test_native.DOCKERFILE_SHA256)
+    trusted = b"other" if case == "unreviewed" else test_native.DOCKERFILE
+    monkeypatch.setattr(scan, "git_dockerfile", lambda commit: ("blob", trusted))
     config = dict(version=1, exceptions=[])
     target = dict(base_sha=fixtures.BASE)
     doc = dict(identity=target, rules=e.rules(config))
@@ -246,15 +247,17 @@ def test_replay_context(tmp_path, monkeypatch, case):
         e.replay(tmp_path, target, {}, {}, config, NOW, None)
 
 
-@pytest.mark.parametrize("case,reason", [("unreviewed", "unreviewed build graph"), ("base", "Dockerfile changed")])
-def test_inputs_dockerfile(tmp_path, monkeypatch, case, reason):
-    test_native.synthetic_checkout(tmp_path, monkeypatch)
+@pytest.mark.parametrize("case", ["unreviewed", "base"])
+def test_inputs_dockerfile(tmp_path, monkeypatch, case):
+    path = test_native.synthetic_checkout(tmp_path, monkeypatch)
     base = test_native.DOCKERFILE
     if case == "base":
-        monkeypatch.setattr(scan, "DOCKERFILE", test_native.DOCKERFILE_SHA256)
         base += b"# base only"
-    mock_checkout(monkeypatch, dict(base_sha=fixtures.BASE, head_sha=fixtures.HEAD), base, {})
-    with pytest.raises(ValueError, match=f"^{reason}$"):
+    else:
+        path.write_bytes(base + b"# merge only")
+    mock_checkout(monkeypatch, dict(base_sha=fixtures.BASE, head_sha=fixtures.HEAD, checkout_sha=fixtures.MERGE), base, {})
+    monkeypatch.setattr(subprocess, "check_output", lambda args: b".devcontainer/Dockerfile\0")
+    with pytest.raises(ValueError, match="Dockerfile stages"):
         scan.inputs(tmp_path)
 
 
@@ -263,7 +266,6 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
     """Exercise the protected adapter with a synthetic API and reduced #211 archives."""
     import shutil
 
-    monkeypatch.setattr(scan, "DOCKERFILE", test_native.DOCKERFILE_SHA256)
 
     gh, pages = api
     test_native.compare_fixture(tmp_path, monkeypatch)
@@ -338,7 +340,7 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
     monkeypatch.setattr(scan, "scan", rescan)
     scan.main(tmp_path, result)
     doc = json.loads((result / "delta.json").read_bytes())
-    assert doc["outcome"] == ("clear" if case == "resolved" else "review")
+    assert doc["outcome"] == ("clear" if case in ("resolved", "empty") else "review")
     assert doc["candidates"] == [e.digest(item) for item in config["exceptions"]]
     assert all(r["exception"] is None and r["original"] == r["action"] for r in doc["findings"])
     key = tmp_path / "key"
@@ -379,7 +381,7 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
             record = collect()
             report = json.loads(e.encode(record["details"]["report"]))
             assert report["diagnostic"]["findings"] == doc["findings"]
-            assert report["outcome"] == ("review" if case == "empty" else "clear")
+            assert report["outcome"] == "clear"
             assert len(report["unused_exceptions"]) == (2 if case == "resolved" else 0)
             for before, after in zip(doc["findings"], report["findings"], strict=True):
                 assert (before["base"], before["merge"]) == (after["base"], after["merge"])
@@ -413,3 +415,110 @@ def test_real_redirect_handler(monkeypatch):
     monkeypatch.setattr(request.HTTPSHandler, "https_open", send)
     assert e.transport("fixture")(1, 10) == b"archive"
     assert calls == [("api.github.com", "Bearer fixture"), ("example.blob.core.windows.net", None)]
+
+
+OLD = b"2023.12.20261211.0-minimal"
+NEW = b"2023.12.20261219.0-minimal"
+FROM = b"FROM public.ecr.aws/amazonlinux/amazonlinux:" + OLD
+BASE_FILE = FROM + b" AS builder\nRUN true\n# runtime\n" + FROM + b"\nCOPY --from=builder /a /b\n"
+UPDATED = BASE_FILE.replace(OLD, NEW)
+
+
+@pytest.mark.parametrize("bad", [
+    BASE_FILE.replace(OLD, NEW, 1), UPDATED.replace(NEW, b"2023.12.20261220.0-minimal", 1),
+    UPDATED.replace(NEW, b"latest"), UPDATED.replace(NEW, b"2023.12.20260230.0-minimal"),
+    UPDATED.replace(NEW, b"2023.11.20261111.0-minimal"), UPDATED.replace(b"public.ecr.aws", b"other"),
+    UPDATED.replace(b"/amazonlinux:", b"/other:"), UPDATED.replace(b"RUN true", b"RUN false"),
+    UPDATED.replace(b" /a ", b" /z "), UPDATED.replace(b"# runtime", b"# changed"),
+    UPDATED.replace(b"RUN ", b"RUN  "), UPDATED.replace(b"\n", b"\r\n"), UPDATED.rstrip(),
+    UPDATED + b"\n", UPDATED + FROM, UPDATED.replace(b" AS builder", b" AS build"),
+    UPDATED.replace(b"\nCOPY", b" AS runtime\nCOPY"),
+], ids=["partial", "different", "latest", "date", "older", "registry", "repo", "run", "copy", "comment",
+        "space", "crlf", "eof", "extra", "stage", "builder", "runtime"])
+def test_tag_only(bad):
+    scan.check_update(BASE_FILE, UPDATED)
+    with pytest.raises(ValueError):
+        scan.check_update(BASE_FILE, bad)
+
+
+@pytest.mark.parametrize("case", ["valid", "mode", "link", "mixed", "workspace", "swap", "hash"])
+def test_update(tmp_path, monkeypatch, case):
+    import shutil
+
+    test_native.compare_fixture(tmp_path, monkeypatch)
+    path = scan.DOCKERFILE
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], text=True).strip()
+
+    git("init", "-q")
+    git("config", "user.name", "fixture")
+    git("config", "user.email", "test@example.invalid")
+    path.write_bytes(BASE_FILE)
+    git("add", str(path))
+    git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    path.write_bytes(UPDATED)
+    if case == "mode":
+        path.chmod(0o755)
+    if case == "link":
+        path.unlink()
+        path.symlink_to("other")
+    if case == "mixed":
+        Path("other").write_text("mixed")
+        git("add", "other")
+    git("add", str(path))
+    git("commit", "-qm", "head")
+    head = git("rev-parse", "HEAD")
+    tree = git("rev-parse", "HEAD^{tree}")
+    merge = git("commit-tree", tree, "-p", base, "-p", head, "-m", "fixture")
+    git("update-ref", "HEAD", merge)
+    if case == "workspace":
+        path.write_bytes(UPDATED + b" ")
+    subject = dict(checkout_sha=merge, tree=tree, base_sha=base, head_sha=head, merge_sha=merge)
+    monkeypatch.setattr(scan.native_reports, "checkout", lambda: subject)
+    errors = dict(mode="Dockerfile mode", link="Dockerfile mode", mixed="mixed Dockerfile",
+                  workspace="Dockerfile build input", swap="Dockerfile identity", hash="Dockerfile identity")
+    if case in ("mode", "link", "mixed", "workspace"):
+        with pytest.raises(ValueError, match=errors[case]):
+            scan.inputs(tmp_path)
+        return
+    for side, commit, data in [("base", base, BASE_FILE), ("merge", merge, UPDATED)]:
+        for cpu in e.delta.CPUS:
+            folder = tmp_path / f"delta-{side}-{cpu}"
+            shutil.copytree(tmp_path / ("devcontainer-security-" + cpu), folder)
+            evidence = folder / "evidence"
+            meta = json.loads((evidence / "metadata.json").read_bytes())
+            meta.update(subject, checkout_sha=commit, merge_sha=commit, tree=git("rev-parse", commit + "^{tree}"))
+            native = json.loads((evidence / "native.json").read_bytes())
+            stages = test_native.native.external_stages(data.decode())
+            observed, materials = test_native.bases(stages, cpu)
+            if side == "merge":
+                next(iter(observed.values()))["index"] = test_native.digest("4")
+                materials[0]["digest"]["sha256"] = "4" * 64
+            identity = dict(blob=git("rev-parse", commit + ":" + str(path)), sha256=hashlib.sha256(data).hexdigest())
+            if case == "swap" and side == "merge":
+                identity = scan.docker_identity(scan.git_dockerfile(base))
+            if case == "hash":
+                identity["sha256"] = "a" * 64
+            native.update(stages=stages, observed=observed, materials=materials, dockerfile=identity,
+                          resolved=test_native.native.resolved_bases(cpu, stages, observed, materials))
+            (evidence / "native.json").write_bytes(e.encode(native))
+            meta["hashes"]["evidence/native.json"] = scan.sha256(evidence / "native.json")
+            (evidence / "metadata.json").write_bytes(e.encode(meta))
+    if case in errors:
+        with pytest.raises(ValueError, match=errors[case]):
+            scan.inputs(tmp_path)
+        return
+    reports, changed = scan.inputs(tmp_path)
+    assert changed
+    for report in reports.values():
+        report["rescan"] = dict(config="same")
+    scan.conditions(reports, docker_update=changed)
+    with pytest.raises(ValueError, match="base drift"):
+        scan.conditions(reports)
+
+
+def test_unsynchronized_base():
+    with pytest.raises(ValueError, match="unsynchronized tags"):
+        scan.check_update(BASE_FILE.replace(OLD, b"2023.12.20261210.0-minimal", 1), UPDATED)

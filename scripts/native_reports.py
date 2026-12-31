@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import re
 
-from .native_image import TAG, external_stages, require, resolved_bases, run
+from .native_image import TAG, docker_identity, external_stages, require, resolved_bases, run
 
 
 def checkout():
@@ -21,8 +21,9 @@ def checkout():
                 run_id=env["GITHUB_RUN_ID"], attempt=env["GITHUB_RUN_ATTEMPT"])
 
 
-def verify_native(native, arch):
-    stages = external_stages(Path(".devcontainer/Dockerfile").read_text())
+def verify_native(native, arch, source):
+    require(native["dockerfile"] == docker_identity(source), "Dockerfile identity")
+    stages = external_stages(source[1].decode())
     require(native["arch"] == arch and native["platform"] == "linux/" + arch
             and native["stages"] == stages, "native subject")
     require(native["resolved"] == resolved_bases(arch, stages, native["observed"], native["materials"]),

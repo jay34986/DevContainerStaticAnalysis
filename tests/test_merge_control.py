@@ -596,3 +596,11 @@ def test_diagnostic_result(lab, monkeypatch, case):
         with pytest.raises(e.jev.ReviewError):
             c.diagnostic_result(lab, 190, request, 16 if case == "run" else 17, 2 if case == "attempt" else 1)
     assert not lab.calls
+
+
+def test_push_requires_arm(lab):
+    jobs = list(lab.jobs.values())
+    arm = lab.jobs["image_arm64 / Build, scan and test the DevContainer"]
+    jobs.remove(arm)
+    with pytest.raises(e.jev.ReviewError, match="post_inventory"):
+        c.push_jobs(jobs, lab.pushes[0], NEW)
