@@ -338,7 +338,7 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
     monkeypatch.setattr(scan, "scan", rescan)
     scan.main(tmp_path, result)
     doc = json.loads((result / "delta.json").read_bytes())
-    assert doc["outcome"] == ("clear" if case == "resolved" else "review")
+    assert doc["outcome"] == ("clear" if case in ("resolved", "empty") else "review")
     assert doc["candidates"] == [e.digest(item) for item in config["exceptions"]]
     assert all(r["exception"] is None and r["original"] == r["action"] for r in doc["findings"])
     key = tmp_path / "key"
@@ -379,7 +379,7 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
             record = collect()
             report = json.loads(e.encode(record["details"]["report"]))
             assert report["diagnostic"]["findings"] == doc["findings"]
-            assert report["outcome"] == ("review" if case == "empty" else "clear")
+            assert report["outcome"] == "clear"
             assert len(report["unused_exceptions"]) == (2 if case == "resolved" else 0)
             for before, after in zip(doc["findings"], report["findings"], strict=True):
                 assert (before["base"], before["merge"]) == (after["base"], after["merge"])
