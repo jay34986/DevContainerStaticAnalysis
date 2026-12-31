@@ -59,7 +59,26 @@ CASES = [
 ]
 
 
+STAGE1 = [
+    ("delta_scan", "after == expected", "True", "delta_evidence:tag_only[run]"),
+    ("delta_scan", "lines[1][1] == tag", "True", "delta_evidence:unsynchronized_base"),
+    ("delta_scan", "subject, sources[side]", 'subject, sources["merge"]', "delta_evidence:update[valid]"),
+    ("native_reports", 'native["dockerfile"] == docker_identity(source)',
+     'native["dockerfile"] == native["dockerfile"]', "delta_evidence:update[hash]"),
+    ("delta_scan", "if not docker_update:", "if False:", "delta_evidence:conditions[resolved]"),
+    ("vulnerability_delta", 'kind in ("new", "worsened")', 'kind == "worsened"', "vulnerability_delta:high[not-fixed]"),
+    ("vulnerability_delta", 'kind in ("new", "worsened")', 'kind == "new"', "vulnerability_delta:high[wont-fix]"),
+    ("vulnerability_delta", "start <= now < end", "start <= end", "vulnerability_delta:bad_exception[update0]"),
+    ("PRValidation.yml", '(*required_jobs, "image_arm64")', "required_jobs", "ci_gate:cpu[missing-image_arm64]"),
+    ("PRValidation.yml", 'result != "success"', '(job != "image_arm64" and result != "success")',
+     "ci_gate:cpu[failure-image_arm64]"),
+    ("trusted_ci", '    "image_arm64 / Build, scan and test the DevContainer": "image_arm64",', "",
+     "merge_evidence:jobs[legacy]"),
+]
+
+
 def main():
+    cases = STAGE1 if sys.argv[1:] == ["--stage1"] else CASES
     missed = []
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -74,8 +93,9 @@ def trace(request):
     with open("calls", "w") as stream:
         print([item[0] for item in lab.calls] if lab else [], file=stream)
 """)
-        for index, (name, old, new, case) in enumerate(CASES, 1):
-            path = root / "scripts" / (name + ".py")
+        for index, (name, old, new, case) in enumerate(cases, 1):
+            path = (root / ".github/workflows" / name if name.endswith(".yml")
+                    else root / "scripts" / (name + ".py"))
             original = path.read_text()
             if original.count(old) != 1:
                 raise ValueError(old)
@@ -87,6 +107,8 @@ def trace(request):
             proc = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", node, "--tb=short"],
                                   cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             path.write_text(original)
+            if cases is STAGE1:
+                print(proc.stdout, flush=True)
             count = re.search(r"(\d+) failed", proc.stdout)
             print(index, case, proc.returncode, count[1] if count else 0, calls.read_text().strip() if calls.exists() else "unknown", flush=True)
             if proc.returncode != 1 or not count or count[1] != "1":

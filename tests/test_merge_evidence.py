@@ -155,11 +155,13 @@ def test_ambiguous(responses, change):
 ])
 def test_jobs(change):
     items = jobs()
-    changes, unit, image, arm, _, gate = items[:6]
+    changes, unit, image = items[:3]
+    arm = next((job for job in items if job["name"].startswith("image_arm64 / ")), None)
+    gate = next(job for job in items if job["name"] == "PR Validation Gate")
     if change in ("checkout", "readme", "lint"):
         unit["steps"].pop({"checkout": 1, "readme": 2, "lint": 3}[change])
     elif change == "legacy":
-        items.remove(arm)
+        items = [job for job in items if job is not arm]
     elif change == "arm_attempt":
         arm["run_attempt"] = 1
     elif change == "arm_run":
