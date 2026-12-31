@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 from urllib.parse import parse_qs, urlsplit
 
+from .native_image import build_input
 from .native_reports import checkout, verify_native, verify_sarif, verify_sbom, verify_scan
 
 
@@ -50,7 +51,7 @@ def origins(artifact):
     return sorted(values)
 
 
-def read(folder, arch, subject, *, benchmark=True):
+def read(folder, arch, subject, dockerfile, *, benchmark=True):
     evidence = folder / "evidence"
     meta = json.loads((evidence / "metadata.json").read_text())
     if meta["arch"] != arch or any(meta[key] != value for key, value in subject.items()):
@@ -65,7 +66,7 @@ def read(folder, arch, subject, *, benchmark=True):
         if not data or hashlib.sha256(data).hexdigest() != meta["hashes"][name]:
             raise ValueError(name)
     native = json.loads((evidence / "native.json").read_text())
-    verify_native(native, arch)
+    verify_native(native, arch, dockerfile)
     if (evidence / "input.sha256").read_text().split() != [meta["hashes"]["sbom.json"], "sbom.json"]:
         raise ValueError("wrong SBOM hash")
     db = (evidence / "db.sha256").read_text().split()[0]
@@ -117,7 +118,8 @@ def read(folder, arch, subject, *, benchmark=True):
 
 def compare(root):
     subject = checkout()
-    left, right = [read(root / ("devcontainer-security-" + a), a, subject) for a in ("amd64", "arm64")]
+    source = build_input(subject["checkout_sha"])
+    left, right = [read(root / ("devcontainer-security-" + a), a, subject, source) for a in ("amd64", "arm64")]
     if left[0] != right[0]:
         raise ValueError("different DB, base, source or configuration")
     result = dict(conditions=left[0], amd64=left[1], arm64=right[1])
