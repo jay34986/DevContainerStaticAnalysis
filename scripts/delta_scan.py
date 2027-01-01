@@ -104,14 +104,18 @@ def check_update(before, after):
     require(after == expected, "Dockerfile changed")
 
 
-def inputs(root):
+def inputs(root, bindings=None):
+    if bindings is not None:
+        require(set(bindings) == {p.name for p in root.iterdir()}, "artifact inventory")
     target = native_reports.checkout()
     base, head = run("git", "show", "-s", "--format=%P", "HEAD").split()
     require([base, head] == [target["base_sha"], target["head_sha"]], "parents")
     tree = run("git", "rev-parse", base + "^{tree}")
     sources = dict(base=git_dockerfile(base), merge=build_input(target["checkout_sha"]))
     docker_update = sources["base"] != sources["merge"]
-    if docker_update:
+    # Legacy formal diagnostics remain restricted to Stage 1A tag-only updates.
+    # Integrated CI validates each side independently, without granting eligibility.
+    if docker_update and bindings is None:
         paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
                                          base, target["checkout_sha"], "--"])
         require(paths == str(DOCKERFILE).encode() + b"\0", "mixed Dockerfile change")
@@ -122,11 +126,17 @@ def inputs(root):
             key = f"delta-{side}-{cpu}"
             folder = root / key
             subject = dict(target, checkout_sha=base, merge_sha=base, tree=tree) if side == "base" else target
-            conditions = compare_native.read(folder, cpu, subject, sources[side])[0]
+            if bindings is None:
+                settings = compare_native.read(folder, cpu, subject, sources[side])[0][5:]
+            else:
+                from .integrated import validate
+                settings = validate(folder, cpu, subject, source=sources[side], side=side, binding=bindings[key])
             meta, native = [json.loads((folder / "evidence" / name).read_bytes(), object_pairs_hook=unique)
                             for name in ("metadata.json", "native.json")]
             reports[key] = dict(subject=subject, dockerfile=docker_identity(sources[side]), hashes=meta["hashes"], image=native["image"],
-                                resolved=native["resolved"], settings=conditions[5:], observed=native["observed"])
+                                resolved=native["resolved"], settings=settings, observed=native["observed"])
+            if bindings is not None and side == "merge":
+                reports[key]["test_origin"] = native["test_origin"]
     return reports, docker_update
 
 
@@ -138,13 +148,18 @@ def conditions(reports, *, docker_update=False):
     for cpu in delta.CPUS:
         a, b = [reports[f"delta-{s}-{cpu}"] for s in SIDES]
         require(a["settings"] == b["settings"], "settings")
+        if docker_update:
+            # Stage numbers and aliases may change. Bind common literal FROMs by image reference.
+            before, after = [{row["base"]: row for row in report["resolved"].values()} for report in (a, b)]
+            for ref in before.keys() & after.keys():
+                require(a["observed"][ref] == b["observed"][ref] and before[ref] == after[ref], "shared base drift")
         if not docker_update:
             require(a["resolved"] == b["resolved"] and a["observed"] == b["observed"], "base drift")
     require(len({r["rescan"]["config"] for r in reports.values()}) == 1, "config")
 
 
-def main(root, output):
-    reports, docker_update = inputs(root)
+def main(root, output, bindings=None):
+    reports, docker_update = inputs(root, bindings)
     output.mkdir()
     with TemporaryDirectory() as directory:
         work = Path(directory)
@@ -172,6 +187,9 @@ def main(root, output):
             "version": 1, "exceptions": []}
         result = delta.diagnostic(changes, config, json.loads(delta.CONFIG.read_bytes(), object_pairs_hook=unique))
         unchanged(db)
+        if bindings is not None:
+            from .integrated import fresh
+            fresh(db)
         print(result["outcome"], "authenticity unverified", "comparison", monotonic()-start)
         for name, report in reports.items():
             print(name, report["subject"]["tree"], report["image"], report["hashes"]["sbom.json"])
@@ -182,9 +200,14 @@ def main(root, output):
         identity = subject(row, base, target["merge_sha"])
         require(target["repository"] == identity["repository"] and target["repository_id"] == str(identity["repository_id"]),
                 "repository")
-        save(output / "delta.json", dict(result, identity=identity, rules=rules(config),
+        if bindings is None:
+            context = rules(config)
+        else:
+            context = dict(control_sha=base, workflow="PRValidation", diagnostic=True)
+        save(output / "delta.json", dict(result, identity=identity, rules=context,
                                          reports=reports, db=db, comparison_seconds=monotonic()-start,
                                          status="unknown", authenticity="unverified", exceptions=digest(config)))
+        return result["outcome"]
 
 
 if __name__ == "__main__":

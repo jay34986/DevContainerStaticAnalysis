@@ -147,7 +147,7 @@ def image(arch, root):
     inspect = json.loads(run("docker", "image", "inspect", TAG))[0]
     platform = inspect["Os"] + "/" + inspect["Architecture"]
     require(platform == "linux/" + arch and inspect["Id"] == meta["containerimage.config.digest"], platform)
-    cmd = ["docker", "run", "--rm", TAG]
+    cmd = ["docker", "run", "--rm", inspect["Id"]]
     require(run(*cmd, "uname", "-m") == ARCHES[arch][1], "container")
     require(data["dockerfile"] == docker_identity(build_input(os.environ["EXPECTED_SHA"])), "build input changed")
     materials = meta["buildx.build.provenance"]["materials"]
@@ -177,7 +177,7 @@ for base in ("/opt/node", "/usr/local/lib", "/root/.local/share/pipx", "/usr/lib
 print(json.dumps(packages))
 """)
     save(root / "inventory.json", json.loads(inventory))
-    data.update(platform=platform, image=inspect["Id"], size=inspect["Size"], ref=ref,
+    data.update(config_digest=meta["containerimage.config.digest"], platform=platform, image=inspect["Id"], size=inspect["Size"], ref=ref,
                 binaries=binaries, rpms=sorted(rpms.splitlines()), container=ARCHES[arch][1])
     if os.getenv("BENCHMARK") == "true":
         start = time.monotonic()
@@ -193,6 +193,52 @@ print(json.dumps(packages))
     save(root / "native.json", data)
 
 
+def test_origin(base, merge, directory="."):
+    # A manifest-only candidate always uses the control suite. This is not an eligibility decision.
+    paths = run("git", "-C", directory, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only",
+                base, merge, "--", "tests", "scripts", "conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg")
+    return "source" if paths else "control"
+
+
+def test_merge(arch, root):
+    env = os.environ
+    source = Path(env["SOURCE_ROOT"])
+    data = json.loads((root / "native.json").read_text())
+    image_id = data["image"]
+    require(data["arch"] == arch and image_id == env["TEST_IMAGE"], "test image")
+    origin = test_origin(env["CONTROL_SHA"], env["EXPECTED_SHA"], source)
+    print("Testinfra suite:", origin, flush=True)
+    args = ["-m", "pytest", "-p", "scripts.ci_pytest", "-o", "addopts=", "-v", "tests/docker_image_test.py"]
+    if origin == "control":
+        subprocess.run([sys.executable, *args], check=True)
+    else:
+        # Never import the proposed suite on the runner. It sees no socket, credentials or reports.
+        mounts = []
+        for name in ("tests", "scripts", ".devcontainer", "config"):
+            path = source / name
+            require(path.is_dir() and not path.is_symlink(), "test input")
+            mounts.extend(["-v", f"{path}:/src/{name}:ro"])
+        container = run("docker", "create", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                        *mounts, "-v", f"{root}/test-deps:/deps:ro", "-w", "/src",
+                        "-e", "PYTHONPATH=/deps", "-e", "LOCAL_IMAGE_TEST=1", "-e", "PYTEST_ADDOPTS=",
+                        "--entrypoint", "python3.14", image_id, "-B", *args)
+        try:
+            actual = run("docker", "inspect", "--format", "{{.Image}}", container)
+            require(actual == image_id, "source test image")
+            # Keep untrusted stdout out of the Actions command parser.
+            with (root / "test-output.log").open("wb") as log:
+                result = subprocess.run(["docker", "start", "-a", container], stdout=log, stderr=subprocess.STDOUT)
+            for line in (root / "test-output.log").read_text(errors="replace").splitlines()[-100:]:
+                print("Testinfra |", line.replace("##[", "# #["))
+            result.check_returncode()
+            require(run("docker", "inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", container)
+                    == "exited 0", "source suite failed")
+            (root / "evidence/test-image").write_text(actual)
+        finally:
+            subprocess.run(["docker", "rm", "-f", container], check=True)
+    save(root / "native.json", dict(data, test_origin=origin))
+
+
 def report(arch, root):
     env = os.environ
     pr = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text()).get("pull_request", {})
@@ -203,7 +249,8 @@ def report(arch, root):
         if (root / file).exists():
             (root / file).replace(evidence / file)
     require((evidence / "inventory.json").is_file(), "missing inventory")
-    paths = [root / f for f in ("sbom.json", "grype.json", "grype.sarif")] + list(evidence.iterdir())
+    files = ("sbom.json",) if env.get("SBOM_ONLY") else ("sbom.json", "grype.json", "grype.sarif")
+    paths = [root / f for f in files] + list(evidence.iterdir())
     hashes = {}
     for path in paths:
         require(path.stat().st_size, path.name)
@@ -218,4 +265,4 @@ def report(arch, root):
 
 
 if __name__ == "__main__":
-    {"builder": builder, "image": image, "report": report}[sys.argv[1]](os.environ["ARCH"], Path(os.environ["RUNNER_TEMP"]))
+    {"builder": builder, "image": image, "test": test_merge, "report": report}[sys.argv[1]](os.environ["ARCH"], Path(os.environ["RUNNER_TEMP"]))

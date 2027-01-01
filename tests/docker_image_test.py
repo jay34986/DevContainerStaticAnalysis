@@ -1,5 +1,6 @@
 """Test module for verifying the Docker image configuration and installed tools."""
 
+import os
 import re
 import shlex
 import subprocess
@@ -16,7 +17,10 @@ from testinfra.host import Host
 @pytest.fixture(scope="session")
 def host() -> Host:
     """Create a Docker container for testing and yield the host object."""
-    image_name = "dev-container:test"
+    if os.environ.get("LOCAL_IMAGE_TEST") == "1" and "TEST_IMAGE" not in os.environ:
+        yield testinfra.get_host("local://")
+        return
+    image_name = os.environ.get("TEST_IMAGE", "dev-container:test")
     docker_bin = "/usr/bin/docker"
     # コンテナが既に存在しているか確認し、なければ起動
     docker_id = (
@@ -35,6 +39,13 @@ def host() -> Host:
         .strip()
     )
     try:
+        if "TEST_IMAGE" in os.environ:
+            actual = subprocess.check_output(
+                [docker_bin, "inspect", "--format", "{{.Image}}", docker_id], text=True,
+            ).strip()
+            if actual != image_name:
+                raise ValueError("Testinfra image mismatch")
+            Path(os.environ["RUNNER_TEMP"], "evidence/test-image").write_text(actual)
         yield testinfra.get_host("docker://" + docker_id)
     finally:
         # テスト後に必ずコンテナを削除
@@ -44,6 +55,8 @@ def host() -> Host:
 @pytest.fixture(scope="session")
 def versions() -> dict[str, str]:
     """Read the pins once for this image test run."""
+    if "TEST_IMAGE" in os.environ:
+        return expected_versions(Path(os.environ["SOURCE_ROOT"]) / ".devcontainer")
     return expected_versions()
 
 
@@ -100,7 +113,7 @@ def test_linter_behavior(
         str(fixture),
     )
     if case.config:
-        source = Path(__file__).resolve().parents[1] / "config" / case.config
+        source = Path(os.environ.get("SOURCE_ROOT", Path(__file__).resolve().parents[1])) / "config" / case.config
         host.check_output(
             "printf %%s %s > %s",
             source.read_text(encoding="utf-8"),
