@@ -114,11 +114,31 @@ PR が変更したテスト、pytest プラグイン、設定や workflow 自体
 
 PR の image 判定が true なら、base と merge を amd64 と arm64 で各 1 回ビルドします。
 各ジョブは base SHA の control と対象 SHA の source を別に checkout します。
-ビルド対象は source のみです。検証スクリプトと Testinfra は control から実行し、
-期待バージョンと Linter 設定を source からデータとして読みます。
+ビルド対象は source のみです。検証器、脆弱性判定、DB 取得は control から実行します。
+期待バージョンと Linter 設定は source からデータとして読みます。
+
+### Testinfra の実行元
+
+テスト、scripts、ルートの pytest 設定に差分がなければ control のテストを使います。
+自動化候補は既存の manifest 限定条件を満たすため、必ずこちらに該当します。
+テスト等を変更する保守 PR は、merge イメージの中で source の Testinfra を local バックエンドで実行します。
+ホスト側の control がコンテナを作成し、実 ID と終了状態を確認します。入力ディレクトリと純 Python 依存は
+読み取り専用でマウントし、ネットワーク、Docker ソケット、checkout 資格情報、証拠出力先を渡しません。
+対象は tests、scripts、.devcontainer、config です。Python 3.14 とこの構成で動作するテストが必要です。
+この経路は通常の開発用で、PR がテスト内容を変えられるため信頼済み自動化証拠にできません。
+比較側も Git 差分から test_origin を再計算します。判定コードや例外設定は PR 側から読み込みません。
+提案された例外設定はデータとして base と一致することだけを確認します。
+
+### 同一性と差分
 
 BuildKit の config digest、Docker image ID、Syft の imageID を照合します。
 merge では ID 指定で起動した Testinfra コンテナの Image も照合します。
+Syft 1.44.0 は `docker:sha256:…` を指定し、前後にタグの参照先を検査します。
+`--source-name` と `--source-version` は出力名と版の指定です。
+[Syft の metadata](https://github.com/anchore/syft/blob/v1.44.0/syft/source/stereoscopesource/image_source.go)
+は [Stereoscope の ConfigName](https://github.com/anchore/stereoscope/blob/v0.1.23/pkg/image/image_metadata.go)
+から取得した ID を使います。
+
 Grype が CycloneDX から復元する imageID と manifestDigest は bom-ref と version です。
 レジストリの manifest は BuildKit materials と観測した index・各 CPU の manifest で検証します。
 
@@ -127,7 +147,11 @@ compare は 4 件の出力、ファイルハッシュ、対象 SHA と親、tree
 Grype 0.112.0 の DB を 1 回確定し、同じ作業領域で各 SBOM を 1 回スキャンします。
 配布物と展開後の SHA-256、schema、built、設定を検査し、自動更新を無効化します。
 未来日時または 48 時間以上の DB、対象不足、設定差、説明できない依存差は拒否します。
-Dockerfile 差分は従来の同期した Amazon Linux タグ更新だけを許容し、混在変更は比較不能です。
+統合比較は Dockerfile のツール更新、パッケージ変更、ステージ追加とテストの同時変更を扱います。
+両側で Dockerfile の blob とバイト列、タグ付きの明示的な FROM と materials を対応付けます。
+ステージ番号や alias が変わっても、共通の外部参照の index、CPU 別 manifest、解決結果は一致が必要です。
+未対応の FROM、説明できない追加 material、CPU 間の index 差異は拒否します。
+Stage 1A の check_update は旧正式診断のタグ限定条件として維持し、候補範囲を広げません。
 PR の結果は `comparison-<run>-<attempt>` に保存します。develop の SARIF 公開は従来経路です。
 
 Gate は必須処理の成功と判定値の存在を検証します。clear、review、deny はポリシー出力で、
@@ -138,20 +162,41 @@ deny を含む正常な判定自体は処理失敗にしません。自動化対
 
 ### 導入と復旧
 
-base に検証コードがない場合、ビルド前に失敗します。初回の Draft も該当します。
-所有者審査後、先行コミットの検証コードを信頼済み base に導入してから切り替えます。
-PR 側のコードへ自動的に切り替える経路はありません。復旧は Workflow 切り替え以降の変更全体を
-レビュー付きで戻します。旧診断だけを再開すると処理が重複します。
+1. 所有者承認後、最新 develop から独立した保護対象 PR を用意します。
+   `4a3dba7` と `7cbebc8` の順に変更を適用し、差分を scripts の integrated.py、native_image.py、
+   delta_scan.py と tests/docker_image_test.py の 4 ファイルに限定します。Workflow は旧版を維持します。
+   最初のコミットだけでは更新後のテスト実行処理が揃いません。
+2. 旧両 CPU CI、正式 Gate、CodeQL、レビュー、既存 HOLD の解除条件を所有者が確認します。
+   別途許可された場合のみ通常の保護付き手続きで先行導入します。旧証拠は SHA、ルールハッシュの変更後に流用しません。
+   Dots の出力条件、候補分類、6 ゲート、署名付き receipt は変更しません。
+3. 更新後の develop を #274 に通常の merge commit で同期します。差分と親 SHA を再確認し、
+   synchronize の自然発火 1 回で最新 control を検証します。旧 attempt の再実行では base は更新できません。
+   control がない対象ではビルド前に失敗します。main も別途 control が整うまで同じ制約を受けます。
+4. 切り替え前の復旧は先行導入差分のみを戻す保護付き PR を使います。切り替え後は先に Workflow と
+   観測側を切り替え前へ戻す PR で旧 CI を確認し、必要なら次の保護付き PR で control を戻します。
+   旧診断だけを再開すると処理が重複します。強制マージ、保護緩和、PR コードへの自動切り替えは行いません。
 
 ### 追加承認後の確認
 
-隔離した対象に検証コードを備えた 2 つの対応 base を用意し、合成 Draft を 1 件使用します。
-正常な image 変更 1 回、同一 run の全再実行 1 回で 4 ビルド、4 SBOM、4 スキャン、
-2 Testinfra、warm なし、DB と識別子の一致、attempt ごとの独立性を確認します。
-次に unit のみの失敗を含む変更 1 回、タイトル編集 1 回、base 変更 1 回を行い、
-失敗 Gate の保持、メタデータ専用名、base 変更時の正式 Gate 再評価を確認します。
-image 不要の差分を保てない場合は中断し再見積もりします。部分再実行で旧 attempt は受理しません。
-機能別の実行時間、課金情報、artifact 容量は実測後に記録します。
+- 上記 #274 同期の正常実行を兼用します。別の合成 Draft 1 件は、同じ develop SHA を指す
+  トリガー対象外の一時 base から開始します。head は #274 の切り替え内容と無害な Dockerfile の
+  ステージ追加・テスト変更を含めます。base を develop に変更する 1 回で正式 Gate と保守差分比較を確認します。
+- 各回で本ビルド 4、SBOM 4、Grype 4、Testinfra 2、warm 0、同一イメージ、DB、親 SHA、
+  共通ベースの不変性、テスト実行元、候補対象外、merge_authorized=false を照合します。
+- 合成 Draft の compare だけを 1 回再実行し、前 attempt の入力を受け付けず Gate が失敗することを確認します。
+  同じ head でタイトルを 1 回編集し、PR Metadata Update だけが成功し、必須 Gate の失敗とマージ不可が残ることを確認します。
+  想定外のジョブ起動、保護判定の不一致、部分再実行不可の場合は中断します。
+
+参考値は GitHub Actions の各ジョブの開始から完了までの秒数の合計です。並列実行の経過時間ではありません。
+[Stage 1D-R](https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/53064745882) の
+4 ジョブ 1,164 秒から DB 取得 460 秒、先行スキャン 19 秒を引き、比較 151 秒と
+[従来 Testinfra](https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/52968122476)
+の導入・実行 36 秒を加えると、イメージ関連は概算 872 秒です。warm は混在ステップのため差し引いていません。
+[#274 の他のジョブ](https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/53072601918)
+104 秒と [CodeQL](https://github.com/jay34986/DevContainerStaticAnalysis/actions/runs/53072601883)
+90 秒を加えた 1 回の目安は約 18 runner 分です。2 回と比較・Gate・編集分で約 38 runner 分を見込みます。
+先行導入 PR の旧 CI、マージ後 push、追加再試行は別集計です。公開リポジトリの標準 runner なら計算料金は
+0 USD 見込みです。保存料や実際の所要時間は未確定です。
 
 - [Grype CLI と重大度・修正状態のオプション](https://oss.anchore.com/docs/reference/grype/cli/)
 - [Dependabot と GitHub Actions の権限](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-on-actions)
