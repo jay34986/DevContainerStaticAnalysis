@@ -127,3 +127,22 @@ def test_linter_behavior(
     assert result.rc == expected_rc, output  # noqa: S101
     if violation:
         assert re.search(case.diagnostic, output, re.MULTILINE), output  # noqa: S101
+
+
+def test_isolated_maintenance_fixture(host: Host) -> None:
+    """Check the synthetic stage marker and the runtime isolation from inside the container."""
+    import sys
+
+    assert sys.version_info[:2] == (3, 14)
+    assert host.file("/stage2b-marker").content_string.strip() == "maintenance"
+    status = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
+    assert int(status["NoNewPrivs"]) == 1
+    assert all(int(status[name], 16) == 0 for name in ("CapEff", "CapPrm", "CapBnd"))
+    assert {entry.name for entry in Path("/sys/class/net").iterdir()} == {"lo"}
+    mounts = {fields[1]: fields[3].split(",") for fields in
+              (line.split() for line in Path("/proc/mounts").read_text().splitlines())}
+    for path in ("/src/tests", "/src/scripts", "/src/config", "/src/.devcontainer", "/deps"):
+        assert "ro" in mounts[path]
+    assert not Path("/var/run/docker.sock").exists()
+    assert not any("evidence" in path or "docker.sock" in path for path in mounts)
+    assert not {"GITHUB_TOKEN", "RUNNER_TEMP", "GITHUB_WORKSPACE", "GITHUB_OUTPUT"} & os.environ.keys()
