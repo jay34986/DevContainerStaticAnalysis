@@ -113,7 +113,9 @@ def inputs(root, bindings=None):
     tree = run("git", "rev-parse", base + "^{tree}")
     sources = dict(base=git_dockerfile(base), merge=build_input(target["checkout_sha"]))
     docker_update = sources["base"] != sources["merge"]
-    if docker_update:
+    # Legacy formal diagnostics remain restricted to Stage 1A tag-only updates.
+    # Integrated CI validates each side independently, without granting eligibility.
+    if docker_update and bindings is None:
         paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
                                          base, target["checkout_sha"], "--"])
         require(paths == str(DOCKERFILE).encode() + b"\0", "mixed Dockerfile change")
@@ -128,11 +130,13 @@ def inputs(root, bindings=None):
                 settings = compare_native.read(folder, cpu, subject, sources[side])[0][5:]
             else:
                 from .integrated import validate
-                settings = validate(folder, cpu, subject, sources[side], side, bindings[key])
+                settings = validate(folder, cpu, subject, source=sources[side], side=side, binding=bindings[key])
             meta, native = [json.loads((folder / "evidence" / name).read_bytes(), object_pairs_hook=unique)
                             for name in ("metadata.json", "native.json")]
             reports[key] = dict(subject=subject, dockerfile=docker_identity(sources[side]), hashes=meta["hashes"], image=native["image"],
                                 resolved=native["resolved"], settings=settings, observed=native["observed"])
+            if bindings is not None and side == "merge":
+                reports[key]["test_origin"] = native["test_origin"]
     return reports, docker_update
 
 
@@ -144,6 +148,11 @@ def conditions(reports, *, docker_update=False):
     for cpu in delta.CPUS:
         a, b = [reports[f"delta-{s}-{cpu}"] for s in SIDES]
         require(a["settings"] == b["settings"], "settings")
+        if docker_update:
+            # Stage numbers and aliases may change. Bind common literal FROMs by image reference.
+            before, after = [{row["base"]: row for row in report["resolved"].values()} for report in (a, b)]
+            for ref in before.keys() & after.keys():
+                require(a["observed"][ref] == b["observed"][ref] and before[ref] == after[ref], "shared base drift")
         if not docker_update:
             require(a["resolved"] == b["resolved"] and a["observed"] == b["observed"], "base drift")
     require(len({r["rescan"]["config"] for r in reports.values()}) == 1, "config")

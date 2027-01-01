@@ -17,6 +17,9 @@ from testinfra.host import Host
 @pytest.fixture(scope="session")
 def host() -> Host:
     """Create a Docker container for testing and yield the host object."""
+    if os.environ.get("LOCAL_IMAGE_TEST") == "1" and "TEST_IMAGE" not in os.environ:
+        yield testinfra.get_host("local://")
+        return
     image_name = os.environ.get("TEST_IMAGE", "dev-container:test")
     docker_bin = "/usr/bin/docker"
     # コンテナが既に存在しているか確認し、なければ起動

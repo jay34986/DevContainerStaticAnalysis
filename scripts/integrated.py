@@ -9,7 +9,7 @@ import sys
 
 from . import delta_scan as scan, native_reports
 from .jev_evidence import unique
-from .native_image import ARCHES, check_elf, require, run
+from .native_image import ARCHES, check_elf, require, run, test_origin
 
 
 def fresh(db):
@@ -41,6 +41,7 @@ def validate(folder, cpu, subject, source, side, binding):
     native_reports.verify_native(native, cpu, source)
     require(native["config_digest"] == native["image"], "BuildKit config")
     if side == "merge":
+        require(native["test_origin"] == test_origin(subject["base_sha"], subject["checkout_sha"]), "test origin")
         require((evidence / "test-image").read_text() == native["image"], "Testinfra image")
     require((native["runner"], native["machine"]) == ARCHES[cpu][:2]
             and native["container"] == native["machine"], "CPU")
