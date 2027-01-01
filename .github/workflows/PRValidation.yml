@@ -240,7 +240,7 @@ jobs:
           python3 -m pip install --target "$RUNNER_TEMP/lib" PyYAML==6.0.3
           cd "$RUNNER_TEMP/reports"
           for folder in native-"$GITHUB_RUN_ID"-"$GITHUB_RUN_ATTEMPT"-delta-*; do
-            mv "$folder" "${folder#native-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-}"
+            mv "$folder" "${folder#"native-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-"}"
           done
           cd "$GITHUB_WORKSPACE/control"
           PYTHONPATH="$RUNNER_TEMP/lib" python3 -m scripts.integrated "$RUNNER_TEMP/reports" "$RUNNER_TEMP/result"

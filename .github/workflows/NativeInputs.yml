@@ -120,8 +120,9 @@ jobs:
         id: report
         working-directory: ${{ runner.temp }}
         run: |
+          verifier="$GITHUB_WORKSPACE/control/scripts/native_image.py"
           SBOM_ONLY=1 GITHUB_SHA="$EXPECTED_SHA" GITHUB_WORKSPACE="$SOURCE_ROOT" \
-            python3 -I "$GITHUB_WORKSPACE/control/scripts/native_image.py" report
+            python3 -I "$verifier" report
           echo "binding=$(sha256sum evidence/metadata.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Upload native inputs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
