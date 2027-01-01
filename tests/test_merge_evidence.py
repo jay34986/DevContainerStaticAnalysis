@@ -62,9 +62,10 @@ def run():
 
 def jobs():
     result = []
-    for i, name in enumerate([*ci.JOBS, *ci.OPTIONAL], 1):
-        logical = ci.JOBS.get(name)
-        needed = logical and logical != "publish"
+    inventory = {**ci.JOBS, **ci.PR_ONLY}
+    for i, name in enumerate([*inventory, *ci.OPTIONAL], 1):
+        logical = inventory.get(name)
+        needed = logical and logical != "publish" and name not in ci.PUSH_IMAGES
         steps = ci.steps_for(logical, MERGE) if needed else []
         result.append(dict(id=i, name=name, status="completed", conclusion="success" if needed else "skipped",
                            run_attempt=2, run_id=123, head_sha=HEAD, started_at=TIME, completed_at=TIME,
@@ -155,8 +156,9 @@ def test_ambiguous(responses, change):
 ])
 def test_jobs(change):
     items = jobs()
-    changes, unit, image = items[:3]
-    arm = next((job for job in items if job["name"].startswith("image_arm64 / ")), None)
+    changes, unit = items[:2]
+    image = next(job for job in items if job["name"].startswith("merge_amd64 / "))
+    arm = next((job for job in items if job["name"].startswith("merge_arm64 / ")), None)
     gate = next(job for job in items if job["name"] == "PR Validation Gate")
     if change in ("checkout", "readme", "lint"):
         unit["steps"].pop({"checkout": 1, "readme": 2, "lint": 3}[change])
@@ -179,7 +181,7 @@ def test_jobs(change):
     elif change == "surprise":
         items[-1]["conclusion"] = "success"
     elif change == "partial_actions":
-        items[7]["name"] = "actions / Actionlint"
+        next(j for j in items if j["name"] == "actions")["name"] = "actions / Actionlint"
     elif change in ("changes", "gate"):
         (changes if change == "changes" else gate)["conclusion"] = "failure"
     else:

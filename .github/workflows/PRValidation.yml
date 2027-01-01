@@ -17,6 +17,9 @@ defaults:
 
 jobs:
   changes:
+    if: >-
+      github.event.action != 'edited' || github.event.changes.base ||
+      !(github.event.changes.body || github.event.changes.title)
     name: Determine required CI jobs
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -76,21 +79,29 @@ jobs:
 
   unit:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.unit != 'false') }}
+    if: >-
+      !cancelled() && needs.changes.result != 'skipped' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.unit != 'false')
     permissions:
       contents: read
     uses: ./.github/workflows/JevReviewTests.yml
 
   image:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.image != 'false') }}
+    if: >-
+      !cancelled() && needs.changes.result != 'skipped' &&
+      github.event_name != 'pull_request' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.image != 'false')
     permissions:
       contents: read
     uses: ./.github/workflows/DockerImageScan.yml
 
   image_arm64:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.image != 'false') }}
+    if: >-
+      !cancelled() && needs.changes.result != 'skipped' &&
+      github.event_name != 'pull_request' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.image != 'false')
     permissions:
       contents: read
     uses: ./.github/workflows/DockerImageScan.yml
@@ -99,42 +110,154 @@ jobs:
 
   dockerfile:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.dockerfile != 'false') }}
+    if: >-
+      !cancelled() && needs.changes.result != 'skipped' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.dockerfile != 'false')
     permissions:
       contents: read
     uses: ./.github/workflows/DockerfileLint.yml
 
   actions:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.actions != 'false') }}
+    if: >-
+      !cancelled() && needs.changes.result != 'skipped' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.actions != 'false')
     permissions:
       contents: read
     uses: ./.github/workflows/GitHubActionsLint.yml
 
   markdown:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.markdown != 'false') }}
+    if: >-
+      !cancelled() && needs.changes.result != 'skipped' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.markdown != 'false')
     permissions:
       contents: read
     uses: ./.github/workflows/MarkdownLint.yml
 
   shell:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.shell != 'false') }}
+    if: >-
+      !cancelled() && needs.changes.result != 'skipped' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.shell != 'false')
     permissions:
       contents: read
     uses: ./.github/workflows/Shellcheck.yml
 
   yaml:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.yaml != 'false') }}
+    if: >-
+      !cancelled() && needs.changes.result != 'skipped' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.yaml != 'false')
     permissions:
       contents: read
     uses: ./.github/workflows/yamllint.yml
 
+  base_amd64:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.image == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/NativeInputs.yml
+    with:
+      architecture: amd64
+      side: base
+
+  base_arm64:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.image == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/NativeInputs.yml
+    with:
+      architecture: arm64
+      side: base
+
+  merge_amd64:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.image == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/NativeInputs.yml
+    with:
+      architecture: amd64
+      side: merge
+
+  merge_arm64:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.image == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/NativeInputs.yml
+    with:
+      architecture: arm64
+      side: merge
+
+  compare:
+    needs: [base_amd64, base_arm64, merge_amd64, merge_arm64]
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      policy: ${{ steps.scan.outputs.policy }}
+    env:
+      CONTROL_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Checkout control
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CONTROL_SHA }}
+          path: control
+          persist-credentials: "false"
+      - name: Verify control
+        run: |
+          test "$(git -C control rev-parse HEAD)" = "$CONTROL_SHA"
+          test -f control/scripts/integrated.py
+      - name: Checkout merge and parents
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: source
+          fetch-depth: 2
+          persist-credentials: "false"
+      - name: Download current attempt
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: native-${{ github.run_id }}-${{ github.run_attempt }}-delta-*
+          path: ${{ runner.temp }}/reports
+      - name: Scan once per SBOM and compare
+        id: scan
+        working-directory: control
+        env:
+          BASE_AMD64: ${{ needs.base_amd64.outputs.binding }}
+          BASE_ARM64: ${{ needs.base_arm64.outputs.binding }}
+          MERGE_AMD64: ${{ needs.merge_amd64.outputs.binding }}
+          MERGE_ARM64: ${{ needs.merge_arm64.outputs.binding }}
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/grype/v0.112.0/install.sh \
+            | sh -s -- -b /usr/local/bin v0.112.0
+          python3 -m pip install --target "$RUNNER_TEMP/lib" PyYAML==6.0.3
+          cd "$RUNNER_TEMP/reports"
+          for folder in native-"$GITHUB_RUN_ID"-"$GITHUB_RUN_ATTEMPT"-delta-*; do
+            mv "$folder" "${folder#native-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-}"
+          done
+          cd "$GITHUB_WORKSPACE/control"
+          PYTHONPATH="$RUNNER_TEMP/lib" python3 -m scripts.integrated "$RUNNER_TEMP/reports" "$RUNNER_TEMP/result"
+      - name: Store diagnostic result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: comparison-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/result
+          if-no-files-found: error
+
   gate:
-    name: PR Validation Gate
-    needs: [changes, unit, image, image_arm64, dockerfile, actions, markdown, shell, yaml]
+    name: >-
+      ${{ github.event.action == 'edited' && !github.event.changes.base &&
+      (github.event.changes.body || github.event.changes.title) &&
+      'PR Metadata Update' || 'PR Validation Gate' }}
+    needs: [changes, unit, image, image_arm64, dockerfile, actions, markdown, shell, yaml,
+            base_amd64, base_arm64, merge_amd64, merge_arm64, compare]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -142,6 +265,10 @@ jobs:
     steps:
       - name: Evaluate required job results
         env:
+          METADATA: >-
+            ${{ github.event.action == 'edited' && !github.event.changes.base &&
+            !!(github.event.changes.body || github.event.changes.title) }}
+          PR: ${{ github.event_name == 'pull_request' }}
           JOBS: ${{ toJSON(needs) }}
         run: |
           python3 -I - <<'PY'
@@ -156,6 +283,8 @@ jobs:
           if not isinstance(jobs, dict):
               sys.exit("JOBS JSON must be an object")
 
+          if os.getenv("METADATA") == "true":
+              sys.exit(int(any(j["result"] != "skipped" for j in jobs.values())))
           required_jobs = ("unit", "image", "dockerfile", "actions", "markdown", "shell", "yaml")
           decision = jobs.get("changes", {})
           plan = decision.get("outputs", {})
@@ -165,9 +294,18 @@ jobs:
           failed = not valid_plan
           if not valid_plan:
               print(f"Change detection failed or returned an incomplete plan ({decision.get('result', 'missing')})")
-          for job in (*required_jobs, "image_arm64"):
+          integrated = ("base_amd64", "base_arm64", "merge_amd64", "merge_arm64", "compare")
+          pr = os.getenv("PR") == "true"
+          for job in (*required_jobs, "image_arm64", *integrated):
               result = jobs.get(job, {}).get("result", "missing")
-              required = not valid_plan or plan["image" if job == "image_arm64" else job] == "true"
+              if job in (*integrated, "image", "image_arm64"):
+                  required = not valid_plan or (plan["image"] == "true" and pr == (job in integrated))
+              else:
+                  required = not valid_plan or plan[job] == "true"
+              if job == "compare" and required:
+                  policy = jobs.get(job, {}).get("outputs", {}).get("policy")
+                  print("Vulnerability policy", policy)
+                  failed |= policy not in ("clear", "review", "deny")
               if not required and result == "skipped":
                   print(f"{job}: not required (skipped)")
               else:

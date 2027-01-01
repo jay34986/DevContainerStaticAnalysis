@@ -24,6 +24,17 @@ JOBS = {
     "PR Validation Gate": "gate",
     "Publish Grype SARIF on develop": "publish",
 }
+NATIVE = {f"{side}_{cpu} / Native image": f"{side}_{cpu}"
+          for side in ("base", "merge") for cpu in ("amd64", "arm64")}
+PR_ONLY = {**NATIVE, "compare": "compare"}
+PUSH_IMAGES = {name: key for name, key in JOBS.items() if key in ("image", "image_arm64")}
+
+
+def skipped_names(jobs, names):
+    """GitHub may show the caller instead of the child for a skipped workflow."""
+    return {key if key in jobs else name: key for name, key in names.items()}
+
+
 # Only the manifest-only plan is supported. A skipped reusable workflow
 # can be represented by the caller job instead of its children.
 OPTIONAL = {
@@ -156,6 +167,8 @@ def steps_for(logical, merge, *, push_job=None):
         else:
             require(len(jobs) == 1, "unexpected_children")
             workflow = next(iter(jobs.values()))
+    if logical in ("base_amd64", "base_arm64"):
+        workflow["steps"] = [s for s in workflow["steps"] if s.get("if") != "inputs.side == 'merge'"]
     if push_job and logical == "changes":
         workflow["steps"] = [s for s in workflow["steps"] if s.get("if") != "github.event_name == 'pull_request'"]
     return [s["name"].replace("${{ github.sha }}", merge) for s in workflow["steps"]]
@@ -166,7 +179,10 @@ def verify_jobs(jobs, target, run, paths):
     require(plan == {"unit", "image", "dockerfile"}, "unsupported_plan")
     by_name = {job["name"]: job for job in jobs}
     require(len(by_name) == len(jobs), "duplicate_job")
-    expected = dict(JOBS)
+    expected = {**JOBS, **PR_ONLY}
+    for name in PUSH_IMAGES:
+        del expected[name]
+    expected.update(skipped_names(by_name, PUSH_IMAGES))
     for logical, children in OPTIONAL.items():
         for name in ({logical} if logical in by_name else children):
             expected[name] = logical
@@ -174,7 +190,7 @@ def verify_jobs(jobs, target, run, paths):
     ids = {}
     for name, logical in expected.items():
         job = by_name[name]
-        required = logical in plan | {"changes", "gate", "image_arm64"}
+        required = logical in (plan - {"image"}) | {"changes", "gate", *PR_ONLY.values()}
         require(job["status"] == "completed" and job["conclusion"] == ("success" if required else "skipped"),
                 "job_result")
         require(positive(job["run_id"]) == run["id"] and positive(job["run_attempt"]) == run["run_attempt"]

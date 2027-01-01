@@ -6,7 +6,7 @@ PR ではベースと head の共通祖先からの差分、push ではイベン
 ファイル名は NUL 区切りで処理し、リネームは削除と追加の両方を判定します。
 PR の変更判定はベースコミットの分類器で実行します。
 ベースに分類器がまだない導入時は、Git が共通祖先を特定できれば全検証を実行します。
-手動実行でも全検証を実行できます。従来の個別ワークフローの手動起動も利用できます。
+手動実行は push と同様に単一コミットを検証します。従来の個別ワークフローの手動起動も利用できます。
 
 | 変更パス | 必要な検証 |
 | --- | --- |
@@ -37,8 +37,8 @@ Docker-free ジョブはリポジトリルートから `python -m pytest` でバ
 単体テストを収集し、実行します。ゲートのテストはワークフローの実行ステップを YAML から読み取ります。
 pytest プラグインのテストは一時ディレクトリで pytest を起動し、終了コードと診断を確認します。
 イメージジョブは新規ビルドした `dev-container:test` に対して、バージョン・バイナリ確認と
-8 種類の Linter の正常系・異常系を実行します。どちらも件数を固定せず、収集と実行を
-別のステップにし、空の収集、収集エラー、テスト失敗、スキップ、選択除外、xfail を拒否します。
+8 種類の Linter の正常系・異常系を実行します。件数は固定せず、PR のイメージテストは一度の pytest で収集・実行し、
+空の収集、収集エラー、テスト失敗、スキップ、選択除外、xfail を拒否します。
 
 ## README のバージョン一覧
 
@@ -83,7 +83,10 @@ GitHub Actions の `github.sha` が示す PR のマージコミットをチェ�
 品質ゲートは GitHub Actions の `needs` にあるジョブ結果を検査します。
 必要なジョブはすべて `success`、不要なジョブは `skipped` が必要です。
 必要なジョブの失敗・未実行・取消は集約ゲートの失敗として表示されます。
-変更判定が失敗した場合は、実行が取り消されていなければ全ジョブを試行し、集約ゲートは失敗します。
+変更判定が失敗した場合は、集約ゲートは失敗します。
+本文・タイトル編集で base 変更がなければ変更判定を起動せず、集約ジョブは
+`PR Metadata Update` として実行します。正式 Gate の名前で skip や success を生成しません。
+base 変更や変更情報のない edited は通常判定に進みます。必須チェックの扱いは GitHub 実測待ちです。
 ワークフロー全体が取り消され、集約ゲート自体が起動できない場合も、成功した必須チェックは得られません。
 
 Dependabot Jev Review は独立しており、通常の PR でのスキップや Jev の分類・承認結果を
@@ -109,20 +112,46 @@ PR が変更したテスト、pytest プラグイン、設定や workflow 自体
 
 ## SBOM、脆弱性スキャンとトリアージ
 
-Syft が CycloneDX SBOM を作成し、Grype は重大度・修正の有無を問わず検出します。
-修正可能な脆弱性への絞り込みは適用せず、表、JSON、SARIF を出力します。SBOM とレポートは
-実行の `devcontainer-security` artifact で確認できます。ビルド、SBOM、DB を含むスキャンの
-実行や成果物の生成に失敗した場合は、必要なイメージジョブと集約ゲートが失敗します。
-SARIF の公開は信頼済み develop 上の別ジョブで、その結果はジョブ一覧に表示されます。
+PR の image 判定が true なら、base と merge を amd64 と arm64 で各 1 回ビルドします。
+各ジョブは base SHA の control と対象 SHA の source を別に checkout します。
+ビルド対象は source のみです。検証スクリプトと Testinfra は control から実行し、
+期待バージョンと Linter 設定を source からデータとして読みます。
 
-現段階では検出件数・重大度による機械的な失敗を設定しません。従来も検出による
-失敗条件がなく、比較可能なベースラインと承認済み例外台帳がまだないためです。
-この間は、同一 Grype DB で得たベースと PR の結果を可能な範囲で比較し、
-**修正状態を問わず新規・悪化した High/Critical**をマージ前レビューの優先対象とします。
-既存・修正未提供の High/Critical も影響と緩和策を評価し、担当者と再評価期限を記録します。
-例外は個別の Issue に CVE、パッケージ、対象バージョン、理由、緩和策、承認者と期限を記録し、
-全結果を表示したままレビューします。期限切れは再審査します。
-自動マージ（#204）有効化前に、同一 DB での差分比較と期限付き例外を含むゲートを検討します。
+BuildKit の config digest、Docker image ID、Syft の imageID を照合します。
+merge では ID 指定で起動した Testinfra コンテナの Image も照合します。
+Grype が CycloneDX から復元する imageID と manifestDigest は bom-ref と version です。
+レジストリの manifest は BuildKit materials と観測した index・各 CPU の manifest で検証します。
+
+各ジョブは run と attempt を含む名前で SBOM と証拠を保存し、metadata の SHA-256 を出力します。
+compare は 4 件の出力、ファイルハッシュ、対象 SHA と親、tree、CPU、ELF、materials を検査します。
+Grype 0.112.0 の DB を 1 回確定し、同じ作業領域で各 SBOM を 1 回スキャンします。
+配布物と展開後の SHA-256、schema、built、設定を検査し、自動更新を無効化します。
+未来日時または 48 時間以上の DB、対象不足、設定差、説明できない依存差は拒否します。
+Dockerfile 差分は従来の同期した Amazon Linux タグ更新だけを許容し、混在変更は比較不能です。
+PR の結果は `comparison-<run>-<attempt>` に保存します。develop の SARIF 公開は従来経路です。
+
+Gate は必須処理の成功と判定値の存在を検証します。clear、review、deny はポリシー出力で、
+deny を含む正常な判定自体は処理失敗にしません。自動化対象は既存の候補ポリシーが別途判定します。
+比較結果は未認証の診断で、常に `merge_authorized=false` です。
+旧診断は起動を停止しています。6 ゲート、署名付き receipt、個別承認、Jev は維持し、
+統合結果では旧正式証拠を代替できないため、証拠不足は HOLD です。
+
+### 導入と復旧
+
+base に検証コードがない場合、ビルド前に失敗します。初回の Draft も該当します。
+所有者審査後、先行コミットの検証コードを信頼済み base に導入してから切り替えます。
+PR 側のコードへ自動的に切り替える経路はありません。復旧は Workflow 切り替えコミット全体を
+レビュー付きで戻します。旧診断だけを再開すると処理が重複します。
+
+### 追加承認後の確認
+
+隔離した対象に検証コードを備えた 2 つの対応 base を用意し、合成 Draft を 1 件使用します。
+正常な image 変更 1 回、同一 run の全再実行 1 回で 4 ビルド、4 SBOM、4 スキャン、
+2 Testinfra、warm なし、DB と識別子の一致、attempt ごとの独立性を確認します。
+次に unit のみの失敗を含む変更 1 回、タイトル編集 1 回、base 変更 1 回を行い、
+失敗 Gate の保持、メタデータ専用名、base 変更時の正式 Gate 再評価を確認します。
+image 不要の差分を保てない場合は中断し再見積もりします。部分再実行で旧 attempt は受理しません。
+機能別の実行時間、課金情報、artifact 容量は実測後に記録します。
 
 - [Grype CLI と重大度・修正状態のオプション](https://oss.anchore.com/docs/reference/grype/cli/)
 - [Dependabot と GitHub Actions の権限](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-on-actions)
@@ -134,9 +163,7 @@ Dockerfile はダウンロード先を `x86_64` / `aarch64` で切り替えま�
 ネイティブでビルドと Testinfra を試行でき、標準ランナーの利用料は無料です。
 ビルド・イメージ読込・スキャン・テストをもう 1 つのランナーで行うため、
 使用ランナー時間・キャッシュ・同時実行枠の消費は増加します。並列のため待ち時間は実測が必要です。
-image 判定が true のとき image と image_arm64 の両方で同じ 33 件の成功を要求します。
-false の場合は両方の skip を要求します。arm64 の結果は devcontainer-security-arm64 に保存し、
-develop の SARIF 登録には従来の devcontainer-security を使います。
+push と手動実行では従来の image と image_arm64 を使い、develop の SARIF は devcontainer-security を使います。
 
 - [GitHub ホストランナーの仕様と公開リポジトリの利用条件](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
