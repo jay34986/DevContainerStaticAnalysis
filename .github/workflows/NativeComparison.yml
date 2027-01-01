@@ -5,7 +5,7 @@ on:  # yamllint disable-line rule:truthy
     inputs:
       pr_number:
         type: string
-        description: Docker delta PR (leave both blank for native comparison)
+        description: Docker delta PR (both inputs required on codex/stage-1d-r)
       expected_merge_sha:
         type: string
         description: Expected full PR merge SHA
@@ -17,7 +17,9 @@ permissions:
 
 jobs:
   diagnostic:
-    if: github.event_name == 'workflow_dispatch' && (inputs.pr_number != '' || inputs.expected_merge_sha != '')
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (github.ref == 'refs/heads/codex/stage-1d-r' || inputs.pr_number != '' || inputs.expected_merge_sha != '')
     permissions:
       contents: read
       pull-requests: read
@@ -27,7 +29,9 @@ jobs:
       expected_merge_sha: ${{ inputs.expected_merge_sha }}
 
   native:
-    if: github.event_name == 'push' || (inputs.pr_number == '' && inputs.expected_merge_sha == '')
+    if: >-
+      github.event_name == 'push' ||
+      (github.ref != 'refs/heads/codex/stage-1d-r' && inputs.pr_number == '' && inputs.expected_merge_sha == '')
     permissions:
       contents: read
     strategy:

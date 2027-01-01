@@ -78,6 +78,7 @@ STAGE1 = [
 
 
 PINNED = [
+    ("NativeComparison.yml", "github.ref != 'refs/heads/codex/stage-1d-r' && ", "", "pinned_delta:no_fallback"),
     ("pinned_delta", "merge == expected", "True", "pinned_delta:reject[expected]"),
     ("pinned_delta", 'ref(gh, "heads/develop") == base', "True", "pinned_delta:reject[develop]"),
     ("pinned_delta", '.split() == [base, head]', '.split() in ([base, head], [head, base])', "pinned_delta:reject[parents]"),

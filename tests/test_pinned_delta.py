@@ -120,6 +120,7 @@ def test_dispatch(target, tmp_path, monkeypatch, stage):
         monkeypatch.setenv("GH_TOKEN", "fixture")
         pin.main(name)
 
+    invoke("validate")
     invoke("resolve")
     raw = (tmp_path / "out").read_text().split("=", 1)[1]
     monkeypatch.setenv("PINNED_TARGET", raw)
@@ -157,6 +158,30 @@ def test_unchanged(target):
         pin.delta_scan.sources_for(merge, merge, required=True)
 
 
+def test_no_fallback():
+    caller = workflow("NativeComparison")
+    assert caller[True]["push"]["branches"] == ["native-validation/**"]
+    assert caller["jobs"]["diagnostic"]["if"] == (
+        f"github.event_name == 'workflow_dispatch' && (github.ref == '{pin.BRANCH}' || "
+        "inputs.pr_number != '' || inputs.expected_merge_sha != '')")
+    assert caller["jobs"]["native"]["if"] == (
+        f"github.event_name == 'push' || (github.ref != '{pin.BRANCH}' && "
+        "inputs.pr_number == '' && inputs.expected_merge_sha == '')")
+    jobs = workflow("VulnerabilityDelta")["jobs"]
+    assert jobs["resolve"]["steps"][1]["run"] == "python3 -m scripts.pinned_delta validate"
+    assert jobs["native"]["needs"] == "resolve"
+    assert "needs.resolve.result == 'success'" in jobs["native"]["if"]
+
+
+@pytest.mark.parametrize("pr,merge", [("", ""), ("265", ""), ("", "a"*40), ("bad", "a"*40), ("265", "bad")])
+def test_invalid_dispatch(target, tmp_path, monkeypatch, pr, merge):
+    monkeypatch.chdir(tmp_path / "control")
+    monkeypatch.setenv("PR_NUMBER", pr)
+    monkeypatch.setenv("EXPECTED_MERGE_SHA", merge)
+    with pytest.raises(ValueError, match="PR number|SHA"):
+        pin.main("validate")
+
+
 def test_routes():
     caller, delta, image = map(workflow, ("NativeComparison", "VulnerabilityDelta", "DockerImageScan"))
     assert set(caller[True]["workflow_dispatch"]["inputs"]) == set(delta[True]["workflow_call"]["inputs"]) == {
@@ -164,7 +189,6 @@ def test_routes():
     diagnostic = caller["jobs"]["diagnostic"]
     assert diagnostic["permissions"] == {"contents": "read", "pull-requests": "read"}
     assert diagnostic["uses"].endswith("/VulnerabilityDelta.yml")
-    assert "inputs.pr_number == '' && inputs.expected_merge_sha == ''" in caller["jobs"]["native"]["if"]
     for doc in (caller, delta, image):
         assert "secrets" not in str(doc).lower()
         for job in doc["jobs"].values():
