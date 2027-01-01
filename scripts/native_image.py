@@ -147,7 +147,7 @@ def image(arch, root):
     inspect = json.loads(run("docker", "image", "inspect", TAG))[0]
     platform = inspect["Os"] + "/" + inspect["Architecture"]
     require(platform == "linux/" + arch and inspect["Id"] == meta["containerimage.config.digest"], platform)
-    cmd = ["docker", "run", "--rm", TAG]
+    cmd = ["docker", "run", "--rm", inspect["Id"]]
     require(run(*cmd, "uname", "-m") == ARCHES[arch][1], "container")
     require(data["dockerfile"] == docker_identity(build_input(os.environ["EXPECTED_SHA"])), "build input changed")
     materials = meta["buildx.build.provenance"]["materials"]
@@ -177,7 +177,7 @@ for base in ("/opt/node", "/usr/local/lib", "/root/.local/share/pipx", "/usr/lib
 print(json.dumps(packages))
 """)
     save(root / "inventory.json", json.loads(inventory))
-    data.update(platform=platform, image=inspect["Id"], size=inspect["Size"], ref=ref,
+    data.update(config_digest=meta["containerimage.config.digest"], platform=platform, image=inspect["Id"], size=inspect["Size"], ref=ref,
                 binaries=binaries, rpms=sorted(rpms.splitlines()), container=ARCHES[arch][1])
     if os.getenv("BENCHMARK") == "true":
         start = time.monotonic()
@@ -203,7 +203,8 @@ def report(arch, root):
         if (root / file).exists():
             (root / file).replace(evidence / file)
     require((evidence / "inventory.json").is_file(), "missing inventory")
-    paths = [root / f for f in ("sbom.json", "grype.json", "grype.sarif")] + list(evidence.iterdir())
+    files = ("sbom.json",) if env.get("SBOM_ONLY") else ("sbom.json", "grype.json", "grype.sarif")
+    paths = [root / f for f in files] + list(evidence.iterdir())
     hashes = {}
     for path in paths:
         require(path.stat().st_size, path.name)

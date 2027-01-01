@@ -104,7 +104,9 @@ def check_update(before, after):
     require(after == expected, "Dockerfile changed")
 
 
-def inputs(root):
+def inputs(root, bindings=None):
+    if bindings is not None:
+        require(set(bindings) == {p.name for p in root.iterdir()}, "artifact inventory")
     target = native_reports.checkout()
     base, head = run("git", "show", "-s", "--format=%P", "HEAD").split()
     require([base, head] == [target["base_sha"], target["head_sha"]], "parents")
@@ -122,11 +124,15 @@ def inputs(root):
             key = f"delta-{side}-{cpu}"
             folder = root / key
             subject = dict(target, checkout_sha=base, merge_sha=base, tree=tree) if side == "base" else target
-            conditions = compare_native.read(folder, cpu, subject, sources[side])[0]
+            if bindings is None:
+                settings = compare_native.read(folder, cpu, subject, sources[side])[0][5:]
+            else:
+                from .integrated import validate
+                settings = validate(folder, cpu, subject, sources[side], side, bindings[key])
             meta, native = [json.loads((folder / "evidence" / name).read_bytes(), object_pairs_hook=unique)
                             for name in ("metadata.json", "native.json")]
             reports[key] = dict(subject=subject, dockerfile=docker_identity(sources[side]), hashes=meta["hashes"], image=native["image"],
-                                resolved=native["resolved"], settings=conditions[5:], observed=native["observed"])
+                                resolved=native["resolved"], settings=settings, observed=native["observed"])
     return reports, docker_update
 
 
@@ -143,8 +149,8 @@ def conditions(reports, *, docker_update=False):
     require(len({r["rescan"]["config"] for r in reports.values()}) == 1, "config")
 
 
-def main(root, output):
-    reports, docker_update = inputs(root)
+def main(root, output, bindings=None):
+    reports, docker_update = inputs(root, bindings)
     output.mkdir()
     with TemporaryDirectory() as directory:
         work = Path(directory)
@@ -172,6 +178,9 @@ def main(root, output):
             "version": 1, "exceptions": []}
         result = delta.diagnostic(changes, config, json.loads(delta.CONFIG.read_bytes(), object_pairs_hook=unique))
         unchanged(db)
+        if bindings is not None:
+            from .integrated import fresh
+            fresh(db)
         print(result["outcome"], "authenticity unverified", "comparison", monotonic()-start)
         for name, report in reports.items():
             print(name, report["subject"]["tree"], report["image"], report["hashes"]["sbom.json"])
@@ -182,9 +191,14 @@ def main(root, output):
         identity = subject(row, base, target["merge_sha"])
         require(target["repository"] == identity["repository"] and target["repository_id"] == str(identity["repository_id"]),
                 "repository")
-        save(output / "delta.json", dict(result, identity=identity, rules=rules(config),
+        if bindings is None:
+            context = rules(config)
+        else:
+            context = dict(control_sha=base, workflow="PRValidation", diagnostic=True)
+        save(output / "delta.json", dict(result, identity=identity, rules=context,
                                          reports=reports, db=db, comparison_seconds=monotonic()-start,
                                          status="unknown", authenticity="unverified", exceptions=digest(config)))
+        return result["outcome"]
 
 
 if __name__ == "__main__":
