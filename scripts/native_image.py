@@ -193,11 +193,32 @@ print(json.dumps(packages))
     save(root / "native.json", data)
 
 
+def pinned_subject(env, side):
+    target = json.loads(env["PINNED_TARGET"])
+    require(side in ("base", "merge") and env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+            and target["control_sha"] == env["GITHUB_SHA"]
+            and target["run_id"] == env["GITHUB_RUN_ID"] and target["attempt"] == env["GITHUB_RUN_ATTEMPT"]
+            and target["merge_sha"] == target["expected_merge_sha"], "diagnostic binding")
+    commit = target[side + "_sha"]
+    require(re.fullmatch("[0-9a-f]{40}", commit) and commit != target["control_sha"], "source SHA")
+    return dict(pr=target["pr"], base_sha=target["base_sha"], head_sha=target["head_sha"],
+                checkout_sha=commit, merge_sha=commit, tree=target["base_tree" if side == "base" else "tree"])
+
+
 def report(arch, root):
     env = os.environ
-    pr = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text()).get("pull_request", {})
-    sha = run("git", "-C", env["GITHUB_WORKSPACE"], "rev-parse", "HEAD")
-    require(sha == env["GITHUB_SHA"], sha)
+    workspace = Path(env["GITHUB_WORKSPACE"]) / env.get("SOURCE_DIR", ".")
+    sha = run("git", "-C", workspace, "rev-parse", "HEAD")
+    tree = run("git", "-C", workspace, "rev-parse", "HEAD^{tree}")
+    require(sha == env["EXPECTED_SHA"], sha)
+    if env.get("PINNED_TARGET"):
+        subject = pinned_subject(env, env["DELTA_SIDE"])
+        require((sha, tree) == (subject["checkout_sha"], subject["tree"]), "source")
+    else:
+        pr = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text()).get("pull_request", {})
+        subject = dict(checkout_sha=sha, merge_sha=sha if pr else None, tree=tree,
+                       head_sha=pr.get("head", {}).get("sha", sha), base_sha=pr.get("base", {}).get("sha"),
+                       pr=pr.get("number"))
     evidence = root / "evidence"
     for file in ("native.json", "warm.log", "inventory.json"):
         if (root / file).exists():
@@ -209,9 +230,7 @@ def report(arch, root):
         require(path.stat().st_size, path.name)
         hashes[str(path.relative_to(root))] = hashlib.sha256(path.read_bytes()).hexdigest()
     print("SHA256", hashes)
-    save(evidence / "metadata.json", dict(arch=arch, checkout_sha=sha, merge_sha=sha if pr else None,
-         head_sha=pr.get("head", {}).get("sha", sha), base_sha=pr.get("base", {}).get("sha"), pr=pr.get("number"),
-         tree=run("git", "-C", env["GITHUB_WORKSPACE"], "rev-parse", "HEAD^{tree}"),
+    save(evidence / "metadata.json", dict(arch=arch, **subject,
          repository=env["GITHUB_REPOSITORY"], repository_id=env["GITHUB_REPOSITORY_ID"], job=env["GITHUB_JOB"],
          run_id=env["GITHUB_RUN_ID"], attempt=env["GITHUB_RUN_ATTEMPT"], os=env["RUNNER_OS"],
          timestamp=time.time(), hashes=hashes))

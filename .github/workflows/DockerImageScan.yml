@@ -7,6 +7,9 @@ on:  # yamllint disable-line rule:truthy
       architecture:
         type: string
         default: amd64
+      pinned-target:
+        type: string
+        default: ""
       delta-side:
         type: string
         default: ""
@@ -35,22 +38,55 @@ jobs:
     runs-on: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     env:
       ARCH: ${{ inputs.architecture }}
-      EXPECTED_SHA: ${{ inputs.delta-side == 'base' && github.event.pull_request.base.sha || github.sha }}
+      PINNED_TARGET: ${{ inputs.pinned-target }}
+      DELTA_SIDE: ${{ inputs.delta-side }}
+      SOURCE_DIR: ${{ inputs.pinned-target != '' && 'source' || '.' }}
+      DRIVER: ${{ inputs.pinned-target != '' && 'control' || '.' }}
       BENCHMARK: ${{ inputs.benchmark }}
       GRYPE_DB_AUTO_UPDATE: "false"
     timeout-minutes: 30
     permissions:
       contents: read
     steps:
+      - name: Checkout control
+        if: inputs.pinned-target != ''
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          path: control
+          persist-credentials: "false"
+      - name: Select checkout
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          if [[ -n "$PINNED_TARGET" ]]; then
+            test "$BENCHMARK" = true
+            cd control
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            sha=$(python3 -c 'import os
+          from scripts.native_image import pinned_subject
+          print(pinned_subject(os.environ, os.environ["DELTA_SIDE"])["checkout_sha"])')
+          elif [[ -n "$DELTA_SIDE" ]]; then
+            test "$GITHUB_EVENT_NAME" = pull_request
+            case "$DELTA_SIDE" in
+              base) sha=$PR_BASE ;;
+              merge) sha=$GITHUB_SHA ;;
+              *) exit 1 ;;
+            esac
+          else
+            sha=$GITHUB_SHA
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "EXPECTED_SHA=$sha" >> "$GITHUB_ENV"
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
+          path: ${{ env.SOURCE_DIR }}
           ref: ${{ env.EXPECTED_SHA }}
           persist-credentials: "false"
       - name: Verify checkout ${{ github.sha }}
         run: |
-          echo "Expected checkout ${EXPECTED_SHA:-$GITHUB_SHA}"
-          test "$(git rev-parse HEAD)" = "${EXPECTED_SHA:-$GITHUB_SHA}"
+          test "$(git -C "$SOURCE_DIR" rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Set up Docker Buildx
         id: builder
@@ -59,7 +95,8 @@ jobs:
       - name: Verify native builder
         env:
           BUILDER: ${{ steps.builder.outputs.name }}
-        run: python3 scripts/native_image.py builder
+        working-directory: ${{ env.SOURCE_DIR }}
+        run: python3 -I "$GITHUB_WORKSPACE/$DRIVER/scripts/native_image.py" builder
 
       - name: Build Docker image
         id: build
@@ -68,8 +105,8 @@ jobs:
           builder: ${{ steps.builder.outputs.name }}
           platforms: linux/${{ env.ARCH }}
           no-cache: ${{ inputs.benchmark || false }}
-          context: .
-          file: .devcontainer/Dockerfile
+          context: ${{ env.SOURCE_DIR }}
+          file: ${{ env.SOURCE_DIR }}/.devcontainer/Dockerfile
           tags: dev-container:test
           load: true
           cache-from: ${{ !inputs.benchmark && format('type=gha,scope=devcontainer-{0}', env.ARCH) || '' }}
@@ -80,7 +117,8 @@ jobs:
       - name: Verify native image and measure local cache
         env:
           BUILD_METADATA: ${{ steps.build.outputs.metadata }}
-        run: python3 scripts/native_image.py image
+        working-directory: ${{ env.SOURCE_DIR }}
+        run: python3 -I "$GITHUB_WORKSPACE/$DRIVER/scripts/native_image.py" image
 
       - name: Install Syft and Grype
         working-directory: ${{ runner.temp }}
@@ -126,7 +164,7 @@ jobs:
         run: |
           test -s sbom.json && test -s grype.json && test -s grype.sarif
           sha256sum -c evidence/db.sha256 evidence/input.sha256
-          GITHUB_SHA="$EXPECTED_SHA" python3 "$GITHUB_WORKSPACE/scripts/native_image.py" report
+          python3 -I "$GITHUB_WORKSPACE/$DRIVER/scripts/native_image.py" report
 
       - name: Store SBOM and scan reports
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
@@ -144,7 +182,10 @@ jobs:
 
       - name: Install Testinfra
         id: install
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: >-
+          !cancelled() && steps.build.outcome == 'success' &&
+          !(github.event_name == 'workflow_dispatch' && inputs.pinned-target != '' &&
+          inputs.benchmark && (inputs.delta-side == 'base' || inputs.delta-side == 'merge'))
         run: |
           python3 -m venv "${RUNNER_TEMP}/ci-venv"
           "${RUNNER_TEMP}/ci-venv/bin/python" -m pip install pytest-testinfra==10.2.2

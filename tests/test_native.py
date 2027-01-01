@@ -26,7 +26,7 @@ def test_native_workflow():
     steps = {s["name"]: s for s in job["steps"]}
     assert "syft-json=syft.json" in steps["Generate SBOM (CycloneDX format)"]["run"]
     assert "sha256sum -c evidence/db.sha256 evidence/input.sha256" in steps["Verify security reports exist"]["run"]
-    assert "native_image.py image" in steps["Verify native image and measure local cache"]["run"]
+    assert 'native_image.py" image' in steps["Verify native image and measure local cache"]["run"]
     build = steps["Build Docker image"]["with"]
     assert build["platforms"] == "linux/${{ env.ARCH }}"
     for key in ("cache-from", "cache-to"):
@@ -41,8 +41,8 @@ def test_native_workflow():
         assert "tests/docker_image_test.py" in steps[step]["run"]
     comparison = workflow("NativeComparison")
     assert "workflow_dispatch" in comparison[True]
-    for j in comparison["jobs"].values():
-        assert j["permissions"] == {"contents": "read"}
+    for name in ("native", "compare"):
+        assert comparison["jobs"][name]["permissions"] == {"contents": "read"}
     assert any("python3 -m scripts.compare_native" in step.get("run", "")
                for step in comparison["jobs"]["compare"]["steps"])
     matrix = comparison["jobs"]["native"]

@@ -413,11 +413,19 @@ def test_checkout_step(tmp_path):
 
     for name in ("PRValidation", "DockerImageScan", "DockerfileLint", "JevReviewTests"):
         jobs = yaml.safe_load((t.ROOT / ".github/workflows" / (name + ".yml")).read_text())["jobs"]
-        step = next(iter(jobs.values()))["steps"][1]
+        steps = next(iter(jobs.values()))["steps"]
+        step = steps[3 if name == "DockerImageScan" else 1]
         assert step["name"] == "Verify checkout ${{ github.sha }}"
         for value in (HEAD, BASE):
+            env = dict(os.environ, ACTUAL=HEAD, GITHUB_SHA=value)
+            if name == "DockerImageScan":
+                output = tmp_path / value
+                env.update(GITHUB_ENV=str(output), PINNED_TARGET="", DELTA_SIDE="", SOURCE_DIR=".")
+                subprocess.run(["bash", "-ec", steps[1]["run"]], env=env, check=True)
+                assert output.read_text().strip() == "EXPECTED_SHA=" + value
+                env.update(EXPECTED_SHA=value)
             result = subprocess.run(["bash", "-ec", 'git() { echo "$ACTUAL"; }\n' + step["run"]],
-                                    cwd=tmp_path, env=dict(os.environ, ACTUAL=HEAD, GITHUB_SHA=value))
+                                    cwd=tmp_path, env=env)
             assert (result.returncode == 0) == (value == HEAD)
 
 

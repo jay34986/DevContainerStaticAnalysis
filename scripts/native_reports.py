@@ -6,12 +6,17 @@ import os
 from pathlib import Path
 import re
 
-from .native_image import TAG, docker_identity, external_stages, require, resolved_bases, run
+from .native_image import TAG, docker_identity, external_stages, pinned_subject, require, resolved_bases, run
 
 
 def checkout():
     env = os.environ
     sha = run("git", "rev-parse", "HEAD")
+    if env.get("PINNED_TARGET"):
+        subject = pinned_subject(env, "merge")
+        require(sha == subject["checkout_sha"] and run("git", "rev-parse", "HEAD^{tree}") == subject["tree"], "source")
+        return dict(subject, repository=env["GITHUB_REPOSITORY"], repository_id=env["GITHUB_REPOSITORY_ID"],
+                    run_id=env["GITHUB_RUN_ID"], attempt=env["GITHUB_RUN_ATTEMPT"])
     require(sha == env["GITHUB_SHA"], "checkout SHA")
     pr = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text()).get("pull_request", {})
     return dict(repository=env["GITHUB_REPOSITORY"], repository_id=env["GITHUB_REPOSITORY_ID"],

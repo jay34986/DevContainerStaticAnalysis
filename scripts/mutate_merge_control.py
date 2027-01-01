@@ -77,8 +77,28 @@ STAGE1 = [
 ]
 
 
+PINNED = [
+    ("pinned_delta", "merge == expected", "True", "pinned_delta:reject[expected]"),
+    ("pinned_delta", 'ref(gh, "heads/develop") == base', "True", "pinned_delta:reject[develop]"),
+    ("pinned_delta", '.split() == [base, head]', '.split() in ([base, head], [head, base])', "pinned_delta:reject[parents]"),
+    ("pinned_delta", 'run("git", "rev-parse", head + "^{tree}") == tree', "True", "pinned_delta:reject[tree]"),
+    ("DockerImageScan.yml", "sha=$PR_BASE", "sha=${PR_BASE:-$GITHUB_SHA}", "pinned_delta:missing_sha"),
+    ("native_image", 'commit = target[side + "_sha"]', 'commit = env["GITHUB_SHA"]', "pinned_delta:dispatch[ok]"),
+    ("DockerImageScan.yml", "&& 'control' || '.'", "&& 'source' || '.'", "pinned_delta:routes"),
+    ("delta_scan", 'paths == str(DOCKERFILE).encode() + b"\\0"', "True", "pinned_delta:mixed"),
+    # Side-specific SHA-256 is exercised by STAGE1 case 4.
+    ("compare_native", "for key, value in subject.items()", 'for key, value in subject.items() if key not in ("run_id", "attempt")',
+     "native:compare[attempt]"),
+    ("VulnerabilityDelta.yml", "scripts.pinned_delta publish", "scripts.pinned_delta validate", "pinned_delta:publication"),
+    ("delta_scan", 'len({r["rescan"]["config"] for r in reports.values()}) == 1', "True", "delta_evidence:conditions[config]"),
+    ("DockerImageScan.yml", "steps.build.outcome == 'success' &&", "steps.build.outcome == 'success' && inputs.benchmark &&",
+     "pinned_delta:testinfra"),
+    ("vulnerability_delta", "merge_authorized=False", "merge_authorized=True", "vulnerability_delta:high_hold"),
+]
+
+
 def main():
-    cases = STAGE1 if sys.argv[1:] == ["--stage1"] else CASES
+    cases = {"--stage1": STAGE1, "--pinned": PINNED}.get(sys.argv[1] if sys.argv[1:] else "", CASES)
     missed = []
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -107,7 +127,7 @@ def trace(request):
             proc = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", node, "--tb=short"],
                                   cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             path.write_text(original)
-            if cases is STAGE1:
+            if cases is not CASES:
                 print(proc.stdout, flush=True)
             count = re.search(r"(\d+) failed", proc.stdout)
             print(index, case, proc.returncode, count[1] if count else 0, calls.read_text().strip() if calls.exists() else "unknown", flush=True)

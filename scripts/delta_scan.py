@@ -1,9 +1,11 @@
 """Unprivileged diagnostic runner. Re-scan validated SBOMs in a fresh directory."""
 
 from collections import Counter
+from contextlib import chdir
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -104,18 +106,28 @@ def check_update(before, after):
     require(after == expected, "Dockerfile changed")
 
 
+def sources_for(base, merge, *, required=False):
+    sources = dict(base=git_dockerfile(base), merge=build_input(merge))
+    docker_update = sources["base"] != sources["merge"]
+    require(docker_update or not required, "missing Docker update")
+    if docker_update:
+        paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
+                                         base, merge, "--"])
+        require(paths == str(DOCKERFILE).encode() + b"\0", "mixed Dockerfile change")
+        check_update(sources["base"][1], sources["merge"][1])
+    return sources, docker_update
+
+
 def inputs(root):
     target = native_reports.checkout()
     base, head = run("git", "show", "-s", "--format=%P", "HEAD").split()
     require([base, head] == [target["base_sha"], target["head_sha"]], "parents")
     tree = run("git", "rev-parse", base + "^{tree}")
-    sources = dict(base=git_dockerfile(base), merge=build_input(target["checkout_sha"]))
-    docker_update = sources["base"] != sources["merge"]
-    if docker_update:
-        paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
-                                         base, target["checkout_sha"], "--"])
-        require(paths == str(DOCKERFILE).encode() + b"\0", "mixed Dockerfile change")
-        check_update(sources["base"][1], sources["merge"][1])
+    pinned = bool(os.environ.get("PINNED_TARGET"))
+    sources, docker_update = sources_for(base, target["checkout_sha"], required=pinned)
+    if pinned:
+        require({item.name for item in root.iterdir()} == {f"delta-{s}-{c}" for s in SIDES for c in delta.CPUS},
+                "artifact set")
     reports = {}
     for cpu in delta.CPUS:
         for side in SIDES:
@@ -182,7 +194,10 @@ def main(root, output):
         identity = subject(row, base, target["merge_sha"])
         require(target["repository"] == identity["repository"] and target["repository_id"] == str(identity["repository_id"]),
                 "repository")
-        save(output / "delta.json", dict(result, identity=identity, rules=rules(config),
+        # Hash the running comparison code, never the source checkout's scripts.
+        with chdir(Path(__file__).resolve().parents[1] if os.environ.get("PINNED_TARGET") else Path.cwd()):
+            fingerprints = rules(config)
+        save(output / "delta.json", dict(result, identity=identity, rules=fingerprints,
                                          reports=reports, db=db, comparison_seconds=monotonic()-start,
                                          status="unknown", authenticity="unverified", exceptions=digest(config)))
 
