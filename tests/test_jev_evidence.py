@@ -31,7 +31,7 @@ def keys(tmp_path_factory):
 
 
 class Flow:
-    def __init__(self, keys, monkeypatch, bot=False, *, defer=False):
+    def __init__(self, keys, monkeypatch, bot=False, *, defer=False, version=None):
         self.keys = keys
         pub = [" ".join(path.with_suffix(".pub").read_text().split()[:2]) for path in keys]
         self.profile = e.Profile(8, 15, "jev-1.13.0", *pub, (333, "dedicated[bot]") if bot else None)
@@ -82,6 +82,8 @@ class Flow:
             AUTO_APPROVE=0.6, HUMAN_REVIEW=0.4, UNCERTAIN=0.0))
         self.request = Mock(return_value=answer)
         monkeypatch.setattr(e.jev, "request_json", self.request)
+        if version:
+            self.workflows(pr, monkeypatch, version)
         if defer:
             return
         self.raw = e.issue(self.gh, self.row, self.profile, self.expected, ORIGIN, keys[0], "dummy-secret", lambda: START)
@@ -97,6 +99,27 @@ class Flow:
                               self.review if bot else None, ledger=self.ledger, clock=lambda: NOW)
         self.link = json.loads(self.receipt)["body"]
         self.archive = None
+
+    def workflows(self, pr, monkeypatch, version):
+        paths = [triage.ACTION, ".github/workflows/z.yaml"]
+        pr["changed_files"] = 2
+        self.record["pr"] = self.row["triage"]["pr"] = e.t.pr_identity(pr)
+        self.files = self.record["files"] = [triage.file(path) for path in paths]
+        texts = self.record["texts"] = {}
+        for role, sha, tag in (("origin", triage.ORIGIN, "v1.0.0"), ("head", triage.HEAD, version)):
+            text = triage.workflow(sha, version=tag)
+            second = text[text.index("      - name:"):].replace("example/linter", "other/tool/sub")
+            for path in paths:
+                blob = text + second if path == paths[0] else text.split("  #")[0] + "\n"
+                texts.setdefault(path, {})[role] = blob
+                if role == "origin":
+                    texts[path]["develop"] = blob
+            for repo in ("example/linter", "other/tool"):
+                self.inventory["action_tags"][repo + "@" + tag] = dict(sha=sha)
+        monkeypatch.setattr(e.t, "fixed_manifest", lambda gh, path, commit, trees:
+                            texts[path]["develop" if commit == BASE else "head"])
+        self.gh.upstream.return_value.get.side_effect = lambda path: dict(
+            tag_name=path.split("/")[-1], draft=False, prerelease=False, body="Untrusted release notes")
 
     def verify(self, now=NOW):
         result = e.verify(self.gh, self.row, self.profile, self.expected, self.raw, self.receipt, self.ledger, lambda: now, archive=self.archive)
@@ -695,3 +718,57 @@ def test_reissue_after_unused_expiry(flow, monkeypatch):
     flow.receipt = e.bind(flow.gh, flow.row, flow.raw, flow.profile, flow.expected, flow.keys[1],
                           ledger=flow.ledger, clock=lambda: now)
     assert flow.verify(now)["correspondence"] == "matched"
+
+
+@pytest.mark.parametrize("version", ["v1.0.1", "v1.1.0", "v2.0.0"])
+def test_workflow_roundtrip(keys, monkeypatch, version):
+    flow = Flow(keys, monkeypatch, version=version)
+    assert flow.verify()["correspondence"] == "matched"
+    assert flow.request.call_count == 1
+    payload = flow.request.call_args.args[2]
+    state = payload["state"]
+    assert state["target"] == flow.body["target"]
+    assert state["target"]["policy_sha256"] == e.ev.policy.POLICY_V2
+    assert len(state["dependencies"]) == 3
+    assert state["dependencies"][-1]["version_source"] == "verified_pr_pair"
+    assert state["dependencies"][-1]["after"]["version"] == version[1:]
+    assert "other/tool/sub" in state["files"][0]["patch"]
+    assert len(state["release_notes_and_advisories"]) == 4
+    assert "untrusted" in payload["questions"]["review"]["instructions"]
+    assert flow.body["input_sha256"] == e.digest(payload)
+    flow.gh.upstream.return_value.get.side_effect = lambda path: dict(
+        tag_name=path.split("/")[-1], draft=False, prerelease=False, body="Changed notes")
+    flow.reject()
+
+
+@pytest.mark.parametrize("fault", ["extra", "tag", "files", "release", "draft"])
+def test_workflow_precheck(keys, monkeypatch, fault):
+    flow = Flow(keys, monkeypatch, version="v2.0.0", defer=True)
+    if fault == "extra":
+        flow.record["texts"][triage.ACTION]["head"] += "env: {X: true}\n"
+    elif fault == "tag":
+        flow.inventory["action_tags"]["example/linter@v2.0.0"]["sha"] = triage.ORIGIN
+    elif fault == "files":
+        flow.files = flow.files[:1]
+    else:
+        flow.gh.upstream.return_value.get.side_effect = lambda path: dict(
+            tag_name=path.split("/")[-1], draft=fault == "draft", prerelease=False,
+            body="" if fault == "release" else "notes")
+    with pytest.raises(e.jev.ReviewError):
+        e.issue(flow.gh, flow.row, flow.profile, flow.expected, ORIGIN, keys[0], "dummy", lambda: START)
+    flow.request.assert_not_called()
+
+
+def test_workflow_contract_and_receipt(keys, monkeypatch):
+    flow = Flow(keys, monkeypatch, bot=True, version="v1.1.0")
+    assert flow.verify()["correspondence"] == "matched"
+    receipt = flow.receipt
+    for signature in ({}, {"signature": "modified"}):
+        flow.receipt = e.encode(dict(body=flow.link, **signature))
+        flow.reject()
+    flow.receipt = receipt
+    old = deepcopy(flow.request.call_args.args[2]["state"])
+    del old["workflow_contract"]
+    payload = e.jev.choice_payload(old)
+    flow.body.update(input_sha256=e.digest(payload), questions_sha256=e.digest(payload["questions"]))
+    flow.resign()

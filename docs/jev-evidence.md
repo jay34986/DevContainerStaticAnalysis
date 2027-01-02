@@ -6,6 +6,21 @@ Issue #221 の実装は [共通証拠](trusted-ci.md) に渡す評価発行・�
 過去の summary からの逆算は認めない。専用 workflow は既定無効で、
 通常の merge_evidence は引き続き Jev を unavailable とする。
 
+## Workflow 更新の評価入力
+
+署名付き評価の snapshot だけが、最新 develop に一致する候補ポリシー v2 の
+Workflow 更新を扱う。単独の Dependabot Jev Review の保護対象は変えない。
+候補収集と Trusted CI の両方で固定 blob とタグを照合する。
+コメントなしの SHA は同じ PR 内で同一 Action の同じ新旧 SHA が検証済みの場合だけ扱う。
+
+state に workflow_contract=1、ポリシー識別値と各 SHA を含む target、
+参照先と位置、検証済みの版と更新種別を含む dependencies、
+固定 blob から再構築した差分、更新前後の公開リリース本文を含める。
+リリース本文は信頼しない外部データとして扱い、互換性と既存の処理への影響を評価する。
+取得失敗、空の本文、プレリリース、サイズ超過では評価を止める。
+再検証では質問と入力全体のハッシュを再計算し、旧入力や本文の変更を拒否する。
+署名形式、閾値、期限、承認主体の条件は共通で、照合結果だけでマージは許可されない。
+
 ## v1 のデータと発行手順
 
 実行例は tests/test_jev_evidence.py の Flow と test_round_trip。

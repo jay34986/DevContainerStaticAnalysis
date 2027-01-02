@@ -9,6 +9,10 @@ from tempfile import TemporaryDirectory
 
 CONTROL = "merge_control"
 CASES = [
+    ("jev_evidence", 'release["draft"] is False', 'True', "jev_evidence:workflow_precheck[draft]"),
+    ("jev_evidence", 'and release["body"].strip()', '', "jev_evidence:workflow_precheck[release]"),
+    ("jev_evidence", 'releases[key] = release["body"]', 'releases[key] = tag',
+     "jev_evidence:workflow_roundtrip[v2.0.0]"),
     ("merge_policy", 'd["zero_major"] is False', 'True', "merge_policy:workflow_candidate[0.9.0-1.0.0-False]"),
     ("trusted_ci", 'verify_workflows(gh, base, head, paths, trees)\n    return commit', 'pass\n    return commit',
      "merge_evidence:workflow_blobs"),
