@@ -91,11 +91,12 @@ def lab(keys, monkeypatch, observer, push_steps):
     f.reviews = []
     f.gh.pages.side_effect = lambda path: deepcopy(f.files if path.endswith("/files") else
                                                    [f.review] if s.calls else [])
-    normal = dict(started_at=START.isoformat(), tree_sha=s.tree, run_id=12, attempt=2)
+    normal = dict(started_at=START.isoformat(), tree_sha=s.tree, run_id=12, attempt=2,
+                  codeql=dict(started_at=START.isoformat()))
     monkeypatch.setattr(c.ci, "inspect", lambda *a: normal)
     target = c.ev.subject(f.row, BASE, MERGE)
-    details = dict(ci=dict(normal, artifact={}), trees=dict(merge=s.tree), report=dict(outcome="clear"),
-                   archive_observation=dict(signatures=dict.fromkeys([*c.delta.JOBS, c.delta.NORMAL], "mock")))
+    details = dict(ci=dict(normal), trees=dict(merge=s.tree), report=dict(outcome="clear"),
+                   archive_observation=dict(signatures=dict.fromkeys(c.delta.JOBS, "mock")))
     s.record = dict(target, kind="vulnerability_delta", status="unknown", acquisition="collected",
                     structure="valid", authenticity="unverified", freshness="current", source="github_rest",
                     method="read_only", verifier="scripts.merge_evidence", acquired_at=START.isoformat(),

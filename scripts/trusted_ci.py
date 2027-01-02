@@ -13,6 +13,8 @@ from .dependabot_triage import require, sha, timestamp
 REPO_ID = 971908696
 APP_ID = 15368
 WORKFLOW_ID = 448359640
+CODEQL_ID = 455030162
+CODEQL_PATH = ".github/workflows/CodeQL.yml"
 PATH = ".github/workflows/PRValidation.yml"
 API = f"https://api.github.com/repos/{t.REPOSITORY}"
 JOBS = {
@@ -35,7 +37,7 @@ def skipped_names(jobs, names):
     return {key if key in jobs else name: key for name, key in names.items()}
 
 
-# Only the manifest-only plan is supported. A skipped reusable workflow
+# A skipped reusable workflow
 # can be represented by the caller job instead of its children.
 OPTIONAL = {
     "actions": {"actions / Actionlint", "actions / Ghalint"},
@@ -77,7 +79,7 @@ def local_files(base):
 
 
 def verify_trees(base, head, merge, paths):
-    require(paths and paths <= merge_policy.policy()["manifests"].keys(), "scope")
+    require(paths and (paths <= merge_policy.policy()["manifests"].keys() or merge_policy.workflow_paths(paths)), "scope")
     require(head == merge, "merge_tree")
     for path in base.keys() | head.keys():
         old, new = base.get(path), head.get(path)
@@ -91,6 +93,23 @@ def verify_trees(base, head, merge, paths):
                     and any(p.startswith(path + "/") for p in paths), "protected_change")
 
 
+def verify_workflows(gh, base, head, paths, trees):
+    """Rebuild classifier input from hash-checked blobs, never from PR labels."""
+    texts, tags, files = {}, {}, []
+    for path in sorted(paths):
+        old = t.fixed_manifest(gh, path, base, trees)
+        new = t.fixed_manifest(gh, path, head, trees)
+        require(old is not None and new is not None, "workflow_blob")
+        texts[path] = dict(origin=old, develop=old, head=new)
+        t.action_tags(gh, texts[path], tags)
+        files.append(dict(filename=path, status="modified", previous_filename=None))
+    raw = dict(files=files, texts=texts, errors=[])
+    settings = merge_policy.read_json(merge_policy.CONFIG / "jev-review.json")
+    deps, extra, _, errors = t.analyze_files(raw, tags, settings, [])
+    row = dict(files=files, dependencies=deps, other_changes=extra, complete=not errors)
+    require(merge_policy.workflow_allowed(row, merge_policy.policy()), "workflow_versions")
+
+
 def merge_target(gh, target, paths):
     base, head, merge = (target[k + "_sha"] for k in ("base", "head", "merge"))
     commit = gh.get(f"git/commits/{merge}")
@@ -100,6 +119,8 @@ def merge_target(gh, target, paths):
     verify_trees(original, proposed, tested, paths)
     require(sha(commit["tree"]["sha"]) == gh.get(f"git/commits/{head}")["tree"]["sha"], "tree_sha")
     local_files(original)
+    if merge_policy.workflow_paths(paths):
+        verify_workflows(gh, base, head, paths, trees)
     return commit["tree"]["sha"]
 
 
@@ -125,10 +146,10 @@ def run_inventory(gh, target, *, workflow_id=WORKFLOW_ID, event="pull_request"):
     return sorted(runs, key=lambda r: r["run_number"])
 
 
-def latest(runs, target):
+def latest(runs, target, workflow_id=WORKFLOW_ID, path=PATH):
     """Choose by workflow sequence first. Never retry selection after a failed check."""
     for item in runs:
-        require(positive(item["workflow_id"]) == WORKFLOW_ID and item["path"] == PATH
+        require(positive(item["workflow_id"]) == workflow_id and item["path"] == path
                 and item["event"] == "pull_request" and item["head_sha"] == target["head_sha"]
                 and positive(item["repository"]["id"]) == REPO_ID, "workflow")
     run = newest_completed(runs)
@@ -176,7 +197,8 @@ def steps_for(logical, merge, *, push_job=None):
 
 def verify_jobs(jobs, target, run, paths):
     plan = ci_changes.select_jobs(paths)
-    require(plan == {"unit", "image", "dockerfile"}, "unsupported_plan")
+    require(plan == {"unit", "image", "dockerfile"} or (merge_policy.workflow_paths(paths) and plan == ci_changes.JOBS),
+            "unsupported_plan")
     by_name = {job["name"]: job for job in jobs}
     require(len(by_name) == len(jobs), "duplicate_job")
     expected = {**JOBS, **PR_ONLY}
@@ -184,7 +206,7 @@ def verify_jobs(jobs, target, run, paths):
         del expected[name]
     expected.update(skipped_names(by_name, PUSH_IMAGES))
     for logical, children in OPTIONAL.items():
-        for name in ({logical} if logical in by_name else children):
+        for name in ({logical} if logical not in plan and logical in by_name else children):
             expected[name] = logical
     require(expected.keys() == by_name.keys(), "job_inventory")
     ids = {}
@@ -196,7 +218,7 @@ def verify_jobs(jobs, target, run, paths):
         require(positive(job["run_id"]) == run["id"] and positive(job["run_attempt"]) == run["run_attempt"]
                 and job["head_sha"] == target["head_sha"], "job_binding")
         if required:
-            wanted = steps_for(logical, target["merge_sha"])
+            wanted = steps_for(logical, target["merge_sha"], push_job=name if logical == "actions" else None)
             seen = [s for s in job["steps"] if s["name"] in wanted]
             require([s["name"] for s in seen] == wanted and all(
                 s["status"] == "completed" and s["conclusion"] == "success" for s in seen), "steps")
@@ -242,15 +264,41 @@ def verify_checks(gh, target, run, now, validate):
                                           if j["conclusion"] == "success").isoformat())
 
 
+def codeql(gh, target, now):
+    runs = run_inventory(gh, target, workflow_id=CODEQL_ID)
+    run = latest(runs, target, CODEQL_ID, CODEQL_PATH)
+
+    def validate(jobs):
+        ids = {j["name"]: positive(j["id"]) for j in jobs}
+        require(len(set(ids.values())) == len(jobs) and set(ids) == {"Analyze (actions)", "Analyze (python)"},
+                "codeql_inventory")
+        steps = yaml.safe_load((t.ROOT / CODEQL_PATH).read_text())["jobs"]["analyze"]["steps"]
+        wanted = [step["name"] for step in steps]
+        for job in jobs:
+            require(job["run_id"] == run["id"] and job["run_attempt"] == run["run_attempt"]
+                    and job["head_sha"] == target["head_sha"] and job["status"] == "completed"
+                    and job["conclusion"] == "success", "codeql_job")
+            seen = [step for step in job["steps"] if step["name"] in wanted]
+            require([s["name"] for s in seen] == wanted and all(
+                s["status"] == "completed" and s["conclusion"] == "success" for s in seen), "codeql_steps")
+        return ids
+
+    result = verify_checks(gh, target, run, now, validate)
+    require(run_inventory(gh, target, workflow_id=CODEQL_ID) == runs, "codeql_changed")
+    return dict(workflow_id=CODEQL_ID, path=CODEQL_PATH, **result)
+
+
 def inspect(gh, target, paths, now):
     tree = merge_target(gh, target, paths)
     inventory = run_inventory(gh, target)
     run = latest(inventory, target)
     details = verify_checks(
         gh, target, run, now, lambda jobs: verify_jobs(jobs, target, run, paths))
+    analysis = codeql(gh, target, now)
     require(run_inventory(gh, target) == inventory, "run_changed")
     return dict(workflow_id=WORKFLOW_ID, path=PATH, event="pull_request", app_id=APP_ID, tree_sha=tree,
-                required=sorted(ci_changes.select_jobs(paths) | {"changes", "gate"}),
+                required=sorted((ci_changes.select_jobs(paths) - {"image"}) | {"changes", "gate", *PR_ONLY.values()}),
+                codeql=analysis,
                 run_head_sha=run["head_sha"], checkout_sha=target["merge_sha"], **details)
 
 

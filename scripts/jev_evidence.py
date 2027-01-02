@@ -1,5 +1,6 @@
 """Two detached SSH signatures for #221. No gate, approval or merge authority."""
 
+import difflib
 import hashlib
 import json
 import re
@@ -112,6 +113,37 @@ def candidate(gh, number):
     return row, raw["texts"]
 
 
+def workflow_state(fixed, pr, target, row):
+    """Use only the freshly collected v2 candidate and independently pinned files."""
+    require(ev.policy.workflow_allowed(row, ev.policy.policy()), "workflow_policy")
+    files = t.changed_files(fixed.pages(f"pulls/{pr['number']}/files"), pr["changed_files"])
+    require([files[path] for path in sorted(files)] == row["files"], "workflow_files")
+    for path, file in files.items():
+        old = fixed.content(path, target["base_sha"])
+        new = fixed.content(path, target["head_sha"])
+        file["patch"] = "".join(difflib.unified_diff(
+            old.splitlines(True), new.splitlines(True), path, path, n=10))
+        require(file["patch"], "workflow_diff")
+
+    releases = {}
+    for dep in row["dependencies"]:
+        repo = "/".join(dep["name"].split("/")[:2])
+        for side in ("before", "after"):
+            tag = dep[side]["version_comment"]
+            if not tag:  # A verified pair elsewhere in this PR supplies both versions.
+                continue
+            key = f"{repo}@{tag}"
+            if key in releases:
+                continue
+            release = fixed.gh.upstream(repo).get(f"releases/tags/{tag}")
+            require(release["tag_name"] == tag and release["draft"] is False and release["prerelease"] is False
+                    and isinstance(release["body"], str) and release["body"].strip(), "release")
+            releases[key] = release["body"]
+    require(releases, "workflow_releases")
+    return jev.review_state(pr, [files[path] for path in sorted(files)], row["dependencies"], [],
+                            workflow_contract=1, target=target, release_notes_and_advisories=releases)
+
+
 def snapshot(gh, row):
     require(gh.repository == t.REPOSITORY, "scope")
     if type(row) is int:
@@ -130,7 +162,11 @@ def snapshot(gh, row):
     jev.validate_pr(pr, t.REPOSITORY, settings)
     require(t.pr_identity(pr) == row["triage"]["pr"] and pr["merge_commit_sha"] == target["merge_sha"], "subject")
     fixed = FixedInputs(gh)
-    state, reasons = jev.collect(fixed, pr, settings)
+    if ev.policy.workflow_paths({f["filename"] for f in row["triage"]["files"]}):
+        state = workflow_state(fixed, pr, target, row["triage"])
+        reasons = []
+    else:
+        state, reasons = jev.collect(fixed, pr, settings)
     paths = set(fixed.manifests)
     require(not reasons and len(paths) == len(state["files"])
             and paths == {f["filename"] for f in row["triage"]["files"]}, "precheck")

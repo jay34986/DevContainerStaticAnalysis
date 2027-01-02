@@ -210,7 +210,9 @@ def inventory(gh):
 def historical(gh):
     """#233 transport control only. Never unpack, execute or issue a receipt."""
     download = delta.transport(gh.token)
-    for rid, names in ((49076873405, [delta.NORMAL]), (49076873442, delta.JOBS)):
+    historical_names = ["delta-base-amd64", "delta-merge-amd64", "delta-base-arm64", "delta-merge-arm64",
+                        "vulnerability-delta"]
+    for rid, names in ((49076873405, ["devcontainer-security"]), (49076873442, historical_names)):
         run = gh.get(f"actions/runs/{rid}")
         info = dict(run_id=rid, started_at=run["run_started_at"], last_job_completed_at=run["updated_at"],
                     run_head_sha="5e2ad55b558d23d2e880418a9e082e29a7d43956")

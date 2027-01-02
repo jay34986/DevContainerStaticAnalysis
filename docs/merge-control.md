@@ -59,15 +59,15 @@
    candidate_policy は jev.candidate で全件再計算。trusted_ci は [CI](trusted-ci.md) の inspect で
    分類器の和集合、最新 run・attempt、job、step、producer、checkout、tree を照合する。
 2. plan で再照合後に対象と通常 CI の digest で模擬要求を一意化する。別候補・新 base には再利用しない。
-   現行マーカーは資格にならず edited では起動しない。再実行は古い対象や部分再実行の危険がある。
+   本番評価は統合 CI の自然発火結果だけを使う。以下の別要求は隔離シミュレーションに限る。再実行は古い対象や部分再実行の危険がある。
    [dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
    は既定枝への掲載と [Actions write](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
    の確認が必要。main に差分・Jev 証拠定義なし。
    [イベント再発火制限](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
    があるため、push CI を確実に観測できる主体を実証する。将来は専用制御面で要求を永続予約し、実行側で再取得する。
    現在の delta.inventory は pull_request 専用。dispatch 対応には別途対象照合と契約レビューが必要。
-3. vulnerability_delta は [差分検証](vulnerability-delta.md) の verify に通常、両 CPU の base/merge、
-   比較の計6 ZIP を渡す。run、attempt、job、SHA、tree、digest、署名、画像、設定、DB を照合し、
+3. vulnerability_delta は [差分検証](vulnerability-delta.md) の verify に同一 PR Validation の両 CPU の base/merge、
+   比較の計5 ZIP を渡す。run、attempt、job、SHA、tree、digest、署名、画像、設定、DB を照合し、
    保存結果から生の差分を再計算してから正規例外を適用する。clear に加え独立観測を要求する。
    実 SBOM 再生成、4 SBOM の同一展開 DB での Grype 再実行、BuildKit の個別 FROM、外部入力固定は未実証。
    欠損・可変入力・DB 不一致は unknown。再利用には同じ生成元・CPU・tree・入力・設定・鮮度と再スキャンが必要で見送る。

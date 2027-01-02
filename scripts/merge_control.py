@@ -108,10 +108,9 @@ def evidence(lab, number, observations=None):
             and record["freshness"] == "current", "incomplete")
     details = record["details"]
     observed = details["ci"].copy()
-    observed.pop("artifact")
     require(jev.encode(observed) == jev.encode(normal) and details["trees"]["merge"] == lab.tree,
             "mixed_ci")
-    require(set(details["archive_observation"]["signatures"]) == set(delta.JOBS) | {delta.NORMAL}
+    require(set(details["archive_observation"]["signatures"]) == set(delta.JOBS)
             and details["report"]["outcome"] == "clear", "delta")
     require(start <= now < start + timedelta(seconds=600), "inventory_expired")
     until = witness(lab, identity, details, now)

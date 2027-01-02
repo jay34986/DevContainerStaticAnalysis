@@ -232,7 +232,7 @@ def test_time(start):
 
 
 @pytest.mark.parametrize("field,value", [
-    ("schema_version", True), ("policy_version", "2"), ("required_gates", []),
+    ("schema_version", True), ("policy_version", "1"), ("required_gates", []),
     ("protected", [fixtures.NPM]), ("minimum_major", 0), ("unknown", True),
 ])
 def test_policy(monkeypatch, field, value):
@@ -418,3 +418,52 @@ def test_public_package_still_checked_against_credentials(cli, exit_code, monkey
     assert result["complete"] is False and not result.get("prs")
     if cli is mp:
         assert result["merge_authorized"] is False
+
+
+@pytest.mark.parametrize("old,new,ok", [
+    ("1.0.0", "1.0.1", True), ("1.0.0", "1.1.0", True), ("1.0.0", "2.0.0", True),
+    ("0.9.0", "1.0.0", False), ("1.0.0", "2.0.0-rc.1", False), ("2.0.0", "1.0.0", False),
+])
+def test_workflow_candidate(old, new, ok):
+    f = fixtures
+    before, after = f.workflow(f.ORIGIN, version="v" + old), f.workflow(f.HEAD, version="v" + new)
+    raw = f.evidence(1, f.ACTION, before, after, before, changed_files=2)
+    path = ".github/workflows/second.yaml"
+    raw["files"].append(f.file(path))
+    bare = before.split("  #")[0] + "\n"
+    raw["texts"][path] = dict(origin=bare, head=after.split("  #")[0] + "\n", develop=bare)
+    data = snapshot(raw)
+    data["action_tags"] = {"example/linter@v" + old: {"sha": f.ORIGIN}, "example/linter@v" + new: {"sha": f.HEAD}}
+    result = run(data)
+    assert result["policy_version"] == "2" and result["policy_schema_version"] == 2
+    assert result["policy_sha256"] == "2552071cea8098dd7653cc5725d02cc842322b1c222d2d1d90edef88e03268e4"
+    assert (result["prs"][0]["candidate_status"] == "candidate") is ok
+    if ok:
+        assert result["prs"][0]["reasons"] == []
+    raw["texts"][path]["head"] += "env: {INJECT: true}\n"
+    assert not run(data)["prs"][0]["policy_match"]
+    raw["texts"][path]["head"] = after.split("  #")[0] + "\n"
+    data["action_tags"]["example/linter@v" + new]["sha"] = f.ORIGIN
+    assert not run(data)["prs"][0]["policy_match"]
+
+
+def test_multiple_actions():
+    f = fixtures
+    old, new = f.workflow(f.ORIGIN), f.workflow(f.HEAD, version="v2.0.0")
+
+    def both(text):
+        return text + text[text.index("      - name:"):].replace("example/linter", "other/tool")
+
+    raw = f.evidence(1, f.ACTION, both(old), both(new), both(old))
+    data = snapshot(raw)
+    data["action_tags"] = {name + "@" + tag: {"sha": sha}
+                           for name in ("example/linter", "other/tool")
+                           for tag, sha in [("v1.0.0", f.ORIGIN), ("v2.0.0", f.HEAD)]}
+    assert run(data)["prs"][0]["candidate_status"] == "candidate"
+    raw["texts"][f.ACTION]["head"] = both(new).replace("other/tool", "different/tool")
+    assert not run(data)["prs"][0]["policy_match"]
+    raw["texts"][f.ACTION]["head"] = both(new)
+    raw["pr"]["changed_files"] = 2
+    raw["files"].append(f.file(f.NPM))
+    raw["texts"].update(f.npm(1)["texts"])
+    assert not run(data)["prs"][0]["policy_match"]

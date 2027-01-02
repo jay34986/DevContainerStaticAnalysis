@@ -68,15 +68,15 @@ def mapping(node: yaml.Node) -> dict[str, yaml.Node]:
     return result
 
 
-def masked(text: str, spans: list[tuple[int, int]]) -> str:
+def masked(text: str, spans: list[tuple[int, int]], marker="<dependency>") -> str:
     result, previous = [], 0
     for start, end in sorted(spans):
-        result.extend((text[previous:start], "<dependency>"))
+        result.extend((text[previous:start], marker))
         previous = end
     return "".join((*result, text[previous:]))
 
 
-def action_reference(text: str, node: yaml.Node) -> tuple[str, Reference, tuple[int, int]] | None:
+def action_reference(text: str, node: yaml.Node) -> tuple[str, Reference, list[tuple[int, int]]] | None:
     if not isinstance(node, ScalarNode) or node.style is not None:
         raise ReviewError("Unsupported workflow uses syntax")
     if node.value.startswith(("./", "docker://")):
@@ -85,6 +85,9 @@ def action_reference(text: str, node: yaml.Node) -> tuple[str, Reference, tuple[
     if not match:
         raise ReviewError("Unsupported workflow uses reference")
     start, end = node.start_mark.index, node.end_mark.index
+    if text[start:end] != node.value:
+        raise ReviewError("Unsupported folded Action reference")
+    spans = [(start + match.start(2), end)] if SHA.fullmatch(match[2]) else []
     line_end = text.find("\n", end)
     if line_end == -1:
         line_end = len(text)
@@ -100,8 +103,8 @@ def action_reference(text: str, node: yaml.Node) -> tuple[str, Reference, tuple[
             if comment:
                 end = line_end + 1
     if comment:
-        end += comment.end()
-    return match[1], Reference(match[2], comment[1] if comment else None), (start, end)
+        spans.append((end + comment.start(1), end + comment.end(1)))
+    return match[1], Reference(match[2], comment[1] if comment else None), spans
 
 
 def workflow(text: str) -> Manifest:
@@ -112,6 +115,13 @@ def workflow(text: str) -> Manifest:
         if getattr(event, "anchor", None) or getattr(event, "tag", None):
             raise ReviewError("Unsupported workflow YAML anchor or tag")
     root = yaml.compose(text, Loader=yaml.BaseLoader)
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, MappingNode):
+            pending.extend(mapping(node).values())
+        elif isinstance(node, SequenceNode):
+            pending.extend(node.value)
     jobs = mapping(mapping(root)["jobs"])
     entries, spans = {}, []
     for job_id, node in jobs.items():
@@ -138,10 +148,10 @@ def workflow(text: str) -> Manifest:
                 uses.append((("job", job_id, "step", *identity), ref))
         for location, parsed_ref in uses:
             if parsed_ref:
-                name, ref, span = parsed_ref
+                name, ref, ranges = parsed_ref
                 entries[(*location, name)] = ref
-                spans.append(span)
-    return Manifest(entries, masked(text, spans))
+                spans.extend(ranges)
+    return Manifest(entries, masked(text, spans, "\0"))
 
 
 def dockerfile(text: str) -> Manifest:

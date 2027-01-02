@@ -79,7 +79,7 @@ def api():
     for i, (name, job) in enumerate(e.JOBS.items(), 1):
         jobs.append(dict(id=i, name=job, run_id=123, run_attempt=2, head_sha=fixtures.HEAD,
                          started_at=TIME, completed_at=TIME, **fixtures.SUCCESS))
-        items.append(dict(id=100+i, name=name, digest="sha256:" + hashlib.sha256(b"zip").hexdigest(),
+        items.append(dict(id=100+i, name=e.artifact_name(name, dict(run_id=123, attempt=2)), digest="sha256:" + hashlib.sha256(b"zip").hexdigest(),
                           expired=False, created_at=TIME, expires_at=END,
                           workflow_run=dict(id=123, head_sha=fixtures.HEAD, repository_id=e.ci.REPO_ID)))
     data = [dict(workflow_runs=[run], total_count=1), dict(jobs=jobs, total_count=len(jobs)),
@@ -103,7 +103,7 @@ def test_latest(api, case):
         for j in jobs["jobs"]:
             j.update(run_id=100, started_at=earlier, completed_at=earlier)
         for item in artifacts["artifacts"]:
-            item.update(created_at=earlier)
+            item.update(created_at=earlier, name=item["name"].replace("-123-", "-100-"))
             item["workflow_run"]["id"] = 100
         run["conclusion"] = case
         if case == "running":
@@ -235,12 +235,12 @@ def test_replay_context(tmp_path, monkeypatch, case):
     monkeypatch.setattr(scan, "git_dockerfile", lambda commit: ("blob", trusted))
     config = dict(version=1, exceptions=[])
     target = dict(base_sha=fixtures.BASE)
-    doc = dict(identity=target, rules=e.rules(config))
+    doc = dict(identity=target, rules=dict(control_sha=fixtures.BASE, workflow="PRValidation", diagnostic=True))
     if case == "byte":
         path.write_bytes(test_native.DOCKERFILE.replace(b":1", b":2", 1))
     elif case in ("identity", "rules"):
         doc[case] = {}
-    result = tmp_path / "vulnerability-delta"
+    result = tmp_path / "comparison"
     result.mkdir()
     (result / "delta.json").write_bytes(e.encode(doc))
     with pytest.raises(ReviewError, match="^evaluation context$"):
@@ -262,10 +262,10 @@ def test_inputs_dockerfile(tmp_path, monkeypatch, case):
 
 
 @pytest.mark.parametrize("case", ["empty", "valid", "expired", "tampered", "missing_key", "wrong_target", "resolved"])
-def test_six_receipts(tmp_path, monkeypatch, api, case):
+def test_integrated_receipts(tmp_path, monkeypatch, api, case):
     """Exercise the protected adapter with a synthetic API and reduced #211 archives."""
     import shutil
-
+    import test_integrated
 
     gh, pages = api
     test_native.compare_fixture(tmp_path, monkeypatch)
@@ -276,26 +276,12 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
     config = dict(version=1, exceptions=[])
     monkeypatch.setattr(e.delta, "CONFIG", tmp_path / "exceptions.json")
     info, archives = e.inventory(gh, target, NOW)
-    normal = dict(info, run_id=234, tree_sha=trees["merge"], jobs={e.NORMAL_JOB: 999})
-    regular = dict(archives["delta-merge-amd64"], id=200, run_id=234, name=e.NORMAL)
-    result = tmp_path / "vulnerability-delta"
-    for name in [*archives, e.NORMAL]:
-        if name == "vulnerability-delta":
-            continue
-        producer = normal if name == e.NORMAL else info
-        _, side, cpu = ("", "merge", "amd64") if name == e.NORMAL else name.split("-")
-        folder = tmp_path / name
-        shutil.copytree(tmp_path / ("devcontainer-security-" + cpu), folder)
-        path = folder / "evidence/metadata.json"
-        subject = e.checkout(target, producer, trees[side], side)
-        meta = dict(json.loads(path.read_bytes()), **subject)
-        path.write_bytes(e.encode(meta))
-        if name == e.NORMAL:
-            (folder / "evidence/warm.log").unlink()
-
-    # Exercise the workflow entry point with deterministic substitutes for Git,
-    # native collection, database import and the scanner binary.
-    grype = json.loads((tmp_path / "delta-base-amd64/grype.json").read_bytes())
+    normal = dict(info, tree_sha=trees["merge"], codeql=dict(started_at=TIME))
+    result = tmp_path / "comparison"
+    root = tmp_path / "reports"
+    monkeypatch.setattr(e.integrated, "test_origin", lambda *args: "control")
+    bindings, _ = test_integrated.native_inputs(tmp_path, root, target, info, "ok")
+    grype = json.loads((tmp_path / "devcontainer-security-amd64/grype.json").read_bytes())
     status = grype["descriptor"]["db"]["status"]
     db = dict(status=status, expanded="a"*64, distribution=dict(status="active", built=status["built"],
               schemaVersion=status["schemaVersion"], checksum="sha256:"+"b"*64))
@@ -322,7 +308,7 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
         output.mkdir()
         shutil.copyfile(folder / "sbom.json", output / "sbom.json")
         data = deepcopy(grype)
-        sarif = json.loads((folder / "grype.sarif").read_bytes())
+        sarif = json.loads((tmp_path / "devcontainer-security-amd64/grype.sarif").read_bytes())
         if case == "resolved" and folder.name.startswith("delta-merge-"):
             data["matches"] = []
             sarif["runs"][0]["results"] = []
@@ -338,7 +324,8 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
     monkeypatch.setattr(scan, "database", lambda *args: db)
     monkeypatch.setattr(scan, "unchanged", lambda db: None)
     monkeypatch.setattr(scan, "scan", rescan)
-    scan.main(tmp_path, result)
+    monkeypatch.setattr(scan, "now", lambda: NOW)
+    scan.main(root, result, bindings)
     doc = json.loads((result / "delta.json").read_bytes())
     assert doc["outcome"] == ("clear" if case in ("resolved", "empty") else "review")
     assert doc["candidates"] == [e.digest(item) for item in config["exceptions"]]
@@ -349,17 +336,23 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
     receipts, payloads = {}, {}
     monkeypatch.setattr(e.ev, "current", lambda *args: fixtures.MERGE)
     monkeypatch.setattr(e.ci, "inspect", lambda *args: deepcopy(normal))
-    monkeypatch.setattr(e, "normal_archive", lambda *args: regular)
     original = gh.get.side_effect
     gh.get.side_effect = lambda path: {"tree": {"sha": fixtures.BASE}} if path.startswith("git/") else original(path)
 
     def collect():
         return e.verify(gh, row, fixtures.BASE, lambda i, limit: payloads[i], receipts, public, approval_key, clock=lambda: NOW)
 
-    for outcome in (doc["outcome"], "clear" if doc["outcome"] == "review" else "review"):
-        (result / "delta.json").write_bytes(e.encode(dict(doc, outcome=outcome)))
-        for name, meta in {**archives, e.NORMAL: regular}.items():
-            folder = tmp_path / name
+    variants = [("ok", doc), ("decision", dict(doc, outcome="clear" if doc["outcome"] == "review" else "review"))]
+    if case == "empty":
+        other_db = deepcopy(doc)
+        other_db["db"]["status"]["path"] = "/different"
+        variants.extend([("decision", dict(doc, authenticity="verified")),
+                         ("artifact binding", dict(doc, bindings=dict(bindings, **{"delta-base-arm64": "wrong"}))),
+                         ("Grype DB", other_db)])
+    for expected, payload in variants:
+        (result / "delta.json").write_bytes(e.encode(payload))
+        for name, meta in archives.items():
+            folder = result if name == "comparison" else root / name
             buffer = BytesIO()
             with ZipFile(buffer, "w") as archive:
                 for p in folder.rglob("*"):
@@ -367,17 +360,21 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
                         archive.write(p, p.relative_to(folder))
             data = payloads[meta["id"]] = buffer.getvalue()
             meta["digest"] = "sha256:" + hashlib.sha256(data).hexdigest()
-            if name != e.NORMAL:
-                next(item for item in pages[2]["artifacts"] if item["name"] == name)["digest"] = meta["digest"]
-            observation = e.binding(target, trees, config, normal if name == e.NORMAL else info, meta)
+            next(item for item in pages[2]["artifacts"] if item["name"] == meta["name"])["digest"] = meta["digest"]
+            observation = e.binding(target, trees, config, info, meta)
             receipts[name] = e.issue(observation, data, key, NOW)
-        if outcome == doc["outcome"]:
+        if expected == "ok":
             errors = {"expired": "exception scope/time", "tampered": "signature",
                       "missing_key": "approval key", "wrong_target": "target"}
             if case in errors:
                 with pytest.raises((ReviewError, ValueError), match=f"^{errors[case]}$"):
                     collect()
                 continue
+            if case == "empty":
+                missing = receipts.pop("comparison")
+                with pytest.raises(ReviewError, match="receipt inventory"):
+                    collect()
+                receipts["comparison"] = missing
             record = collect()
             report = json.loads(e.encode(record["details"]["report"]))
             assert report["diagnostic"]["findings"] == doc["findings"]
@@ -389,9 +386,9 @@ def test_six_receipts(tmp_path, monkeypatch, api, case):
                 if case == "valid":
                     assert after["original"] == "review" and after["action"] == "record"
             assert record["status"] == "unknown" and record["merge_authorized"] is False
-            assert len(record["details"]["archive_observation"]["signatures"]) == 6
+            assert len(record["details"]["archive_observation"]["signatures"]) == 5
         else:
-            with pytest.raises(ReviewError, match="decision"):
+            with pytest.raises((ReviewError, ValueError), match=expected):
                 collect()
 
 
@@ -522,3 +519,11 @@ def test_update(tmp_path, monkeypatch, case):
 def test_unsynchronized_base():
     with pytest.raises(ValueError, match="unsynchronized tags"):
         scan.check_update(BASE_FILE.replace(OLD, b"2023.12.20261210.0-minimal", 1), UPDATED)
+
+
+@pytest.mark.parametrize("old", ["vulnerability-delta", "comparison-123-1", "comparison-124-2"])
+def test_prior_comparison(api, old):
+    gh, (_, _, artifacts) = api
+    artifacts["artifacts"][-1]["name"] = old
+    with pytest.raises(ReviewError):
+        e.inventory(gh, fixtures.TARGET, NOW)
