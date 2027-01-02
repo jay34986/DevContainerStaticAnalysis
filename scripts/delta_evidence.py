@@ -45,7 +45,7 @@ def unpack(data, root, expected):
 
 
 def rules(config):
-    return dict(version=2, comparison=digest({p: scan.sha256(Path("scripts", p + ".py")) for p in
+    return dict(version=delta.POLICY_VERSION, comparison=digest({p: scan.sha256(Path("scripts", p + ".py")) for p in
                 ("integrated", "delta_scan", "vulnerability_delta", "native_reports", "native_image", "compare_native", "delta_evidence")}),
                 exceptions=digest(config), exception_version=config["version"],
                 workflow=scan.sha256(Path(WORKFLOW)), codeql=scan.sha256(Path(ci.CODEQL_PATH)),
@@ -173,8 +173,14 @@ def replay(root, target, trees, info, config, now, approval_key):
 
 def verify(gh, row, develop, download, receipts, key, approval_key=None, clock=ev.policy.utcnow):
     """Read-only protected adapter. Caller provides bounded artifact transport and pinned keys."""
+    require(key is not None and key != approval_key and receipts is not None, "candidate/key separation")
+    return _collect(gh, row, develop, download, clock, receipts, key, approval_key)
+
+
+def _collect(gh, row, develop, download, clock, receipts=None, key=None, approval_key=None):
+    """Shared replay. Without receipts only GitHub archive integrity is asserted."""
     start = clock()
-    require(row["candidate_status"] == "candidate" and key != approval_key, "candidate/key separation")
+    require(row["candidate_status"] == "candidate", "candidate")
     target = ev.subject(row, develop, ev.current(gh, row, develop))
     paths = {f["filename"] for f in row["triage"]["files"]}
     normal = ci.inspect(gh, target, paths, start)
@@ -183,14 +189,20 @@ def verify(gh, row, develop, download, receipts, key, approval_key=None, clock=e
     info, archives = inventory(gh, target, start)
     require(all(normal[k] == info[k] for k in ("run_id", "attempt", "run_number", "jobs", "checkout_sha")),
             "mixed_ci")
-    require(set(receipts) == set(JOBS), "receipt inventory")
+    if receipts is not None:
+        require(set(receipts) == set(JOBS), "receipt inventory")
+    else:
+        require(config["exceptions"] == [], "exceptions unsupported")
     proofs = {}
     with TemporaryDirectory() as temp:
         root = Path(temp)
         for name, meta in archives.items():
             data = download(meta["id"], LIMIT)
-            expected = binding(target, trees, config, info, meta)
-            proofs[name] = authenticate(receipts[name], key, expected, meta, data, info, clock())
+            if receipts is None:
+                require(meta["digest"] == "sha256:" + hashlib.sha256(data).hexdigest(), "archive digest")
+            else:
+                expected = binding(target, trees, config, info, meta)
+                proofs[name] = authenticate(receipts[name], key, expected, meta, data, info, clock())
             files = FILES | {"evidence/test-image"} if name.startswith("delta-merge-") else FILES
             unpack(data, root / name, OUTPUT if name == "comparison" else files)
         doc = replay(root, target, trees, info, config, clock(), approval_key)

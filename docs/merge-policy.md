@@ -1,5 +1,7 @@
 # Dependabot 自動マージ候補の読み取り専用判定
 
+候補抽出後の判定は [E-10 読み取り専用 Gate](final-gate.md) を参照。
+
 ## 実行と信頼境界
 
 信頼済み develop の隔離したチェックアウトで、Python と PyYAML を使う。
