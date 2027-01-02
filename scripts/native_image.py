@@ -6,6 +6,7 @@ import os
 import re
 from pathlib import Path
 import subprocess
+import stat
 import sys
 import time
 
@@ -193,10 +194,15 @@ print(json.dumps(packages))
     save(root / "native.json", data)
 
 
+SUITE_DIRS = ("tests", "scripts")
+SUITE_FILES = ("conftest.py", "pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini",
+               "pyproject.toml", "tox.ini", "setup.cfg")
+
+
 def test_origin(base, merge, directory="."):
     # A manifest-only candidate always uses the control suite. This is not an eligibility decision.
     paths = run("git", "-C", directory, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only",
-                base, merge, "--", "tests", "scripts", "conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg")
+                base, merge, "--", *SUITE_DIRS, *SUITE_FILES)
     return "source" if paths else "control"
 
 
@@ -213,10 +219,24 @@ def test_merge(arch, root):
         subprocess.run([sys.executable, *args], check=True)
     else:
         # Never import the proposed suite on the runner. It sees no socket, credentials or reports.
-        mounts = []
-        for name in ("tests", "scripts", ".devcontainer", "config"):
+        # Hide the image's /src. Pre-create nested bind targets only for present inputs
+        # because the parent is read-only and even an empty pytest.ini affects discovery.
+        suite_root = root / "test-src"
+        suite_root.mkdir()
+        mounts = ["-v", f"{suite_root}:/src:ro"]
+        for name in (*SUITE_DIRS, ".devcontainer", "config"):
             path = source / name
             require(path.is_dir() and not path.is_symlink(), "test input")
+            (suite_root / name).mkdir()
+            mounts.extend(["-v", f"{path}:/src/{name}:ro"])
+        for name in SUITE_FILES:
+            path = source / name
+            try:
+                mode = path.lstat().st_mode
+            except FileNotFoundError:
+                continue
+            require(stat.S_ISREG(mode), "test input")
+            (suite_root / name).touch(exist_ok=False)
             mounts.extend(["-v", f"{path}:/src/{name}:ro"])
         container = run("docker", "create", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges",
                         *mounts, "-v", f"{root}/test-deps:/deps:ro", "-w", "/src",
