@@ -615,3 +615,54 @@ def test_codeql_inventory(responses):
     page["total_count"] = 1
     with pytest.raises(t.ReviewError, match="codeql_inventory"):
         inspect(responses)
+
+
+def test_workflow_blobs(responses, monkeypatch):
+    f = mp.fixtures
+    gh = Mock()
+    gh.get.side_effect = responses.__getitem__
+    old, new = f.workflow(f.ORIGIN), f.workflow(f.HEAD, version="v2.0.0")
+    tags = {"v1.0.0": f.ORIGIN, "v2.0.0": f.HEAD}
+    monkeypatch.setattr(t, "resolve_tag", lambda gh, repo, tag: tags[tag])
+
+    def check(proposed):
+        for commit, text in [(BASE, old), (HEAD, proposed)]:
+            entry = responses[f"git/trees/{commit}?recursive=1"]["tree"][0]
+            blob = f"blob {len(text)}\0{text}".encode()
+            entry.update(path=f.ACTION, sha=hashlib.sha1(blob, usedforsecurity=False).hexdigest())
+        gh.content.side_effect = lambda path, commit: old if commit == BASE else proposed
+        return ci.merge_target(gh, dict(TARGET, candidate_status="candidate"), {f.ACTION})
+
+    assert check(new) == HEAD
+    with pytest.raises(t.ReviewError, match="workflow_versions"):
+        check(new + "permissions: write-all\n")
+    tags["v2.0.0"] = f.ORIGIN
+    with pytest.raises(t.ReviewError, match="workflow_versions"):
+        check(new)
+    gh.content.side_effect = lambda path, commit: old
+    with pytest.raises(t.ReviewError, match="blob SHA"):
+        ci.merge_target(gh, TARGET, {f.ACTION})
+
+
+def test_workflow_jobs():
+    items = [job for job in jobs() if job["name"] not in ci.OPTIONAL]
+    for logical, children in ci.OPTIONAL.items():
+        for name in sorted(children):
+            steps = ci.steps_for(logical, MERGE, push_job=name if logical == "actions" else None)
+            items.append(dict(items[0], id=100 + len(items), name=name,
+                              steps=[dict(name=step, **SUCCESS) for step in steps]))
+    paths = {mp.fixtures.ACTION}
+    assert ci.verify_jobs(items, TARGET, run(), paths)
+    with pytest.raises(t.ReviewError, match="job_inventory"):
+        ci.verify_jobs(items[:-1], TARGET, run(), paths)
+    items[-1]["conclusion"] = "skipped"
+    with pytest.raises(t.ReviewError, match="job_result"):
+        ci.verify_jobs(items, TARGET, run(), paths)
+
+
+def test_old_policy(record, row):
+    expected = ev.subject(row, record["develop_sha"], MERGE)
+    record.update(policy_schema_version=1, policy_version="1",
+                  policy_sha256="4c727465a74cc83adc81bd3b3417e2c7a21c0b48d31ab00f1627cf297dcf3692")
+    with pytest.raises(t.ReviewError, match="identity"):
+        ev.validate_record(record, expected, "trusted_ci", NOW)
