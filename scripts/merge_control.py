@@ -201,13 +201,19 @@ class PostStatus(ev.t.ReviewError):
 def push_jobs(jobs, push, commit):
     expected = {**ci.JOBS, **{n: k for k, names in ci.OPTIONAL.items() for n in names}}
     expected["Publish Grype SARIF on develop"] = "publish-sarif"
+    skipped = ci.skipped_names({job["name"] for job in jobs}, ci.PR_ONLY)
+    expected.update(skipped)
     require(len(jobs) == len(expected) and {j["name"] for j in jobs} == set(expected), "post_inventory")
     ids = {}
     for job in jobs:
         name = job["name"]
         require(ci.positive(job["run_id"]) == ci.positive(push["id"]) and job["head_sha"] == commit
                 and ci.positive(job["run_attempt"]) == ci.positive(push["run_attempt"])
-                and job["status"] == "completed" and job["conclusion"] == "success", "post_job")
+                and job["status"] == "completed"
+                and job["conclusion"] == ("skipped" if name in skipped else "success"), "post_job")
+        if name in skipped:
+            ids[name] = ci.positive(job["id"])
+            continue
         wanted = ci.steps_for(expected[name], commit, push_job=name)
         seen = [step for step in job["steps"] if step["name"] in wanted]
         require(wanted and [step["name"] for step in seen] == wanted and all(

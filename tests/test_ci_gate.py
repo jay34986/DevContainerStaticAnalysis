@@ -12,6 +12,7 @@ import yaml
 from scripts.ci_changes import JOBS
 from scripts.generate_readme import BEGIN
 
+NATIVE = ("base_amd64", "base_arm64", "merge_amd64", "merge_arm64", "compare")
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "PRValidation.yml"
 
 
@@ -27,7 +28,7 @@ def gate_job(workflow_jobs):
 
 def test_gate_runs_without_checkout_or_token_permissions(gate_job):
     assert gate_job["permissions"] == {}
-    assert set(gate_job["needs"]) == JOBS | {"changes", "image_arm64"}
+    assert set(gate_job["needs"]) == JOBS | {"changes", "image_arm64", *NATIVE}
     assert all("uses" not in step for step in gate_job["steps"])
 
 
@@ -54,6 +55,7 @@ def run_gate(gate_job, cwd, jobs_json):
 def gate_inputs(plan, **results):
     jobs = {job: {"result": "success" if plan[job] == "true" else "skipped"} for job in JOBS}
     jobs["image_arm64"] = jobs["image"].copy()
+    jobs.update({key: {"result": "skipped"} for key in NATIVE})
     jobs.update({job: {"result": result} for job, result in results.items()})
     jobs.setdefault("changes", {"result": "success"})["outputs"] = plan
     return json.dumps(jobs)
@@ -218,6 +220,7 @@ def test_gate_job_results(gate_job, tmp_path, required, result, extra, expected,
         for job in JOBS
     }
     jobs["image_arm64"] = jobs["image"].copy()
+    jobs.update({key: {"result": "skipped"} for key in NATIVE})
     jobs["changes"] = {
         "result": "success",
         "outputs": {job: str(job in required).lower() for job in JOBS},
@@ -238,6 +241,7 @@ def test_gate_rejects_invalid_output_flags(gate_job, tmp_path, flag):
     plan = dict.fromkeys(JOBS, "true")
     plan["image"] = flag
     jobs["image_arm64"] = jobs["image"].copy()
+    jobs.update({key: {"result": "skipped"} for key in NATIVE})
     jobs["changes"] = {"result": "success", "outputs": plan}
     execution = run_gate(gate_job, tmp_path, json.dumps(jobs))
     assert execution.returncode == 1, execution.stdout + execution.stderr
@@ -274,3 +278,42 @@ def test_image_jobs(workflow_jobs):
     publish = workflow_jobs["publish-sarif"]
     assert publish["needs"] == "image"
     assert publish["steps"][1]["with"]["name"] == "devcontainer-security"
+
+
+@pytest.mark.parametrize("job", NATIVE)
+@pytest.mark.parametrize("state", ["failure", "skipped", "missing", "cancelled", "success"])
+def test_integrated(gate_job, tmp_path, job, state):
+    data = json.loads(gate_inputs(dict.fromkeys(JOBS, "false")))
+    data["changes"]["outputs"]["image"] = "true"
+    data.update({name: {"result": "success"} for name in NATIVE})
+    data["compare"]["outputs"] = {"policy": "review"}
+    if state == "missing":
+        del data[job]
+    else:
+        data[job]["result"] = state
+    result = run_step(gate_job["steps"][0], tmp_path, PR="true", JOBS=json.dumps(data))
+    assert result.returncode == int(state != "success"), result.stdout
+
+
+@pytest.mark.parametrize("policy", ["clear", "review", "deny", None, "unknown"])
+def test_policy(gate_job, tmp_path, policy):
+    data = json.loads(gate_inputs(dict.fromkeys(JOBS, "false")))
+    data["changes"]["outputs"]["image"] = "true"
+    data.update({name: {"result": "success"} for name in NATIVE})
+    data["compare"]["outputs"] = {"policy": policy}
+    result = run_step(gate_job["steps"][0], tmp_path, PR="true", JOBS=json.dumps(data))
+    assert result.returncode == int(policy not in ("clear", "review", "deny"))
+
+
+def test_metadata(workflow_jobs, gate_job, tmp_path):
+    assert workflow_jobs["changes"]["if"] == (
+        "github.event.action != 'edited' || github.event.changes.base || "
+        "!(github.event.changes.body || github.event.changes.title)")
+    assert gate_job["name"] == (
+        "${{ github.event.action == 'edited' && !github.event.changes.base && "
+        "(github.event.changes.body || github.event.changes.title) && 'PR Metadata Update' || 'PR Validation Gate' }}")
+    assert gate_job["if"] == "${{ always() }}"
+    data = {k: {"result": "skipped"} for k in gate_job["needs"]}
+    for flag, expected in [("true", 0), ("false", 1)]:
+        result = run_step(gate_job["steps"][0], tmp_path, METADATA=flag, PR="true", JOBS=json.dumps(data))
+        assert result.returncode == expected

@@ -62,23 +62,82 @@ CASES = [
 STAGE1 = [
     ("delta_scan", "after == expected", "True", "delta_evidence:tag_only[run]"),
     ("delta_scan", "lines[1][1] == tag", "True", "delta_evidence:unsynchronized_base"),
-    ("delta_scan", "subject, sources[side]", 'subject, sources["merge"]', "delta_evidence:update[valid]"),
+    ("delta_scan", "subject, sources[side])[0]", 'subject, sources["merge"])[0]', "delta_evidence:update[valid]"),
     ("native_reports", 'native["dockerfile"] == docker_identity(source)',
      'native["dockerfile"] == native["dockerfile"]', "delta_evidence:update[hash]"),
     ("delta_scan", "if not docker_update:", "if False:", "delta_evidence:conditions[resolved]"),
     ("vulnerability_delta", 'kind in ("new", "worsened")', 'kind == "worsened"', "vulnerability_delta:high[not-fixed]"),
     ("vulnerability_delta", 'kind in ("new", "worsened")', 'kind == "new"', "vulnerability_delta:high[wont-fix]"),
     ("vulnerability_delta", "start <= now < end", "start <= end", "vulnerability_delta:bad_exception[update0]"),
-    ("PRValidation.yml", '(*required_jobs, "image_arm64")', "required_jobs", "ci_gate:cpu[missing-image_arm64]"),
+    ("PRValidation.yml", '(*required_jobs, "image_arm64", *integrated)', '(*required_jobs, *integrated)', "ci_gate:cpu[missing-image_arm64]"),
     ("PRValidation.yml", 'result != "success"', '(job != "image_arm64" and result != "success")',
      "ci_gate:cpu[failure-image_arm64]"),
-    ("trusted_ci", '    "image_arm64 / Build, scan and test the DevContainer": "image_arm64",', "",
+    ("trusted_ci", 'for cpu in ("amd64", "arm64")}', 'for cpu in ("amd64", "arm64") if side != "merge" or cpu != "arm64"}',
      "merge_evidence:jobs[legacy]"),
+]
+
+
+STAGE2B = [
+    ("docker_image_test", 'get_host("local://")', 'get_host("docker://")', "integrated:local_backend"),
+    ("delta_scan", "if docker_update and bindings is None:", "if docker_update:", "integrated:inputs[maintenance]"),
+    ("delta_scan", "if docker_update and bindings is None:", "if False:", "delta_evidence:update[mixed]"),
+    ("delta_scan", 'a["observed"][ref] == b["observed"][ref] and before[ref] == after[ref]',
+     "True", "integrated:shared[index]"),
+    ("delta_scan", "before[ref] == after[ref]", "True", "integrated:shared[material]"),
+    ("integrated", 'native["test_origin"] == test_origin(subject["base_sha"], subject["checkout_sha"])',
+     "True", "integrated:inputs[origin]"),
+    ("native_image", 'return "source" if paths else "control"', 'return "source"',
+     "integrated:suite_selection[.devcontainer/package.json]"),
+    ("native_image", 'return "source" if paths else "control"', 'return "control"',
+     "integrated:suite_selection[tests/docker_image_test.py]"),
+    ("native_image", 'if origin == "control":', "if True:", "integrated:isolation[source]"),
+    ("native_image", '"--network=none"', '"--network=host"', "integrated:isolation[source]"),
+    ("native_image", ':/src/{name}:ro', ':/src/{name}:rw', "integrated:isolation[source]"),
+    ("native_image", 'actual == image_id', "True", "integrated:isolation[wrong]"),
+    ("native_image", '== "exited 0"', '!= "exited 0"', "integrated:isolation[failed]"),
+    ("NativeInputs.yml", 'syft "docker:$image_id"', "syft dev-container:test", "integrated:syft[ok]"),
+    ("NativeInputs.yml", '.source.metadata.imageID == $id', "true", "integrated:syft[metadata]"),
+    ("NativeInputs.yml", ' = "$image_id"\n          syft ', ' = "$image_id" || true\n          syft ', "integrated:syft[before]"),
+    ("NativeInputs.yml", ' = "$image_id"\n          jq ', ' = "$image_id" || true\n          jq ', "integrated:syft[after]"),
+    ("integrated", "scan.sha256(path) == binding", "True", "integrated:inputs[binding]"),
+    ("integrated", "scan.sha256(folder / name) == expected", "True", "integrated:inputs[hash]"),
+    *[("integrated", "for k, v in subject.items()", f'for k, v in subject.items() if k != "{key}"',
+       f"integrated:inputs[{key}]") for key in ("run_id", "attempt", "checkout_sha")],
+    ("integrated", 'native["config_digest"] == native["image"]', "True", "integrated:inputs[config_digest]"),
+    ("integrated", '(evidence / "test-image").read_text() == native["image"]', "True", "integrated:inputs[test-image]"),
+    ("docker_image_test", "actual != image_name", "False", "integrated:container"),
+    ("integrated", 'native["runner"]', 'ARCHES[cpu][0]', "integrated:inputs[runner]"),
+    ("integrated", "check_elf(bytes.fromhex(header), cpu)", "pass", "integrated:inputs[elf]"),
+    ("integrated", 'other = [m for m in native["materials"]', "other = [m for m in []", "integrated:inputs[external]"),
+    ("integrated", "native_reports.verify_native(native, cpu, source)", "pass", "integrated:inputs[material]"),
+    ("integrated", "native_reports.verify_sbom(", "False and native_reports.verify_sbom(", "integrated:inputs[syft]"),
+    ("integrated", "timedelta() <= scan.now()", "scan.now()", "integrated:age[-1]"),
+    ("integrated", "< timedelta(hours=48)", "<= timedelta(hours=48)", "integrated:age[48]"),
+    ("integrated", 'status["schemaVersion"] == db["distribution"]["schemaVersion"]', "True", "integrated:age[0]"),
+    ("integrated", 'run("git", "rev-parse", "HEAD") == os.environ["CONTROL_SHA"]', "True", "integrated:control[control]"),
+    ("integrated", 'os.environ["CONTROL_SHA"] == native_reports.checkout()["base_sha"]', "True", "integrated:control[base]"),
+    ("integrated", 'os.environ["CONTROL_SHA"] != os.environ["GITHUB_SHA"]', "True", "integrated:control[source]"),
+    ("delta_scan", 'sha256(Path(db["status"]["path"])) == db["expanded"]', "True", "integrated:expanded"),
+    ("delta_scan", '"sha256:" + sha256(archive) == metadata["checksum"]', "True", "delta_evidence:database"),
+    ("delta_scan", 'GRYPE_DB_AUTO_UPDATE="false"', 'GRYPE_DB_AUTO_UPDATE="true"', "integrated:inputs[ok]"),
+    ("delta_scan", 'set(bindings) == {p.name for p in root.iterdir()}', "True", "integrated:inputs[extra]"),
+    ("NativeInputs.yml", "working-directory: control", "working-directory: source", "integrated:workflow"),
+    ("NativeInputs.yml", "if: inputs.side == 'merge'", "if: inputs.side == 'base'", "integrated:workflow"),
+    ("PRValidation.yml", "github.event.changes.base ||", "false ||", "ci_gate:metadata"),
+    ("PRValidation.yml", "'PR Metadata Update'", "'PR Validation Gate'", "ci_gate:metadata"),
+    ("PRValidation.yml", 'policy not in ("clear", "review", "deny")', "False", "ci_gate:policy[unknown]"),
+    ("PRValidation.yml", 'result != "success"', "False", "ci_gate:integrated[skipped-compare]"),
+    ("PRValidation.yml", 'pr == (job in integrated)', "False", "ci_gate:integrated[success-merge_arm64]"),
+    ("merge_control", '("skipped" if name in skipped else "success")',
+     '("skipped" if name in skipped and name != "compare" else "success")', "push_rejects_pr_job"),
+    ("merge_control", '("skipped" if name in skipped else "success")', '"success"', "success"),
 ]
 
 
 def main():
     cases = STAGE1 if sys.argv[1:] == ["--stage1"] else CASES
+    if sys.argv[1:] == ["--stage2b"]:
+        cases = STAGE2B
     missed = []
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -95,7 +154,7 @@ def trace(request):
 """)
         for index, (name, old, new, case) in enumerate(cases, 1):
             path = (root / ".github/workflows" / name if name.endswith(".yml")
-                    else root / "scripts" / (name + ".py"))
+                    else root / ("tests" if name == "docker_image_test" else "scripts") / (name + ".py"))
             original = path.read_text()
             if original.count(old) != 1:
                 raise ValueError(old)

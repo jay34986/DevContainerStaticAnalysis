@@ -1,0 +1,140 @@
+---
+name: Native PR inputs
+on:  # yamllint disable-line rule:truthy
+  workflow_call:
+    inputs:
+      architecture:
+        type: string
+        required: true
+      side:
+        type: string
+        required: true
+    outputs:
+      binding:
+        value: ${{ jobs.native.outputs.binding }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  native:
+    name: Native image
+    runs-on: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    outputs:
+      binding: ${{ steps.report.outputs.binding }}
+    env:
+      ARCH: ${{ inputs.architecture }}
+      CONTROL_SHA: ${{ github.event.pull_request.base.sha }}
+      EXPECTED_SHA: ${{ inputs.side == 'base' && github.event.pull_request.base.sha || github.sha }}
+      SOURCE_ROOT: ${{ github.workspace }}/source
+      PYTEST_ADDOPTS: ""
+      DOCKER_BUILD_RECORD_UPLOAD: "false"
+    steps:
+      - name: Checkout control
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CONTROL_SHA }}
+          path: control
+          persist-credentials: "false"
+      - name: Verify control
+        run: |
+          test "$(git -C control rev-parse HEAD)" = "$CONTROL_SHA"
+          test -f control/scripts/integrated.py || {
+            echo "::error::Integrated verifier unavailable at the trusted base SHA"
+            exit 1
+          }
+          python3 -I -c 'import runpy; runpy.run_path("control/scripts/native_image.py")["test_merge"]'
+      - name: Verify and install merge test dependencies
+        if: inputs.side == 'merge'
+        run: |
+          python3 -I control/scripts/verify_test_requirements.py native-target "$CONTROL_SHA"
+          # The read-only /deps mount is consumed without CAP_DAC_OVERRIDE.
+          chmod 0755 "$RUNNER_TEMP/test-deps"
+      - name: Checkout source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.EXPECTED_SHA }}
+          path: source
+          fetch-depth: 2
+          persist-credentials: "false"
+      - name: Verify source
+        run: |
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_SHA"
+          git -C source ls-files -s -- .devcontainer config > "$RUNNER_TEMP/modes"
+          if grep -E '^(120000|160000) ' "$RUNNER_TEMP/modes"; then exit 1; fi
+      - name: Set up Docker Buildx
+        id: builder
+        uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5  # v4.1.0
+
+      - name: Verify native builder
+        env:
+          BUILDER: ${{ steps.builder.outputs.name }}
+        working-directory: source
+        run: python3 -I ../control/scripts/native_image.py builder
+
+      - name: Build Docker image
+        id: build
+        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf  # v7.2.0
+        with:
+          builder: ${{ steps.builder.outputs.name }}
+          platforms: linux/${{ env.ARCH }}
+          no-cache: true
+          context: ./source
+          file: ./source/.devcontainer/Dockerfile
+          tags: dev-container:test
+          load: true
+
+      - name: Verify image
+        env:
+          BUILD_METADATA: ${{ steps.build.outputs.metadata }}
+        working-directory: source
+        run: python3 -I ../control/scripts/native_image.py image
+
+      - name: Install Syft
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/v1.44.0/install.sh \
+            | sh -s -- -b /usr/local/bin v1.44.0
+          mkdir evidence
+          syft version > evidence/syft.txt
+          syft config > evidence/syft.yaml
+      - name: Generate SBOM (CycloneDX format)
+        working-directory: ${{ runner.temp }}
+        run: |
+          image_id=$(jq -er .image native.json)
+          echo "TEST_IMAGE=$image_id" >> "$GITHUB_ENV"
+          test "$(docker image inspect dev-container:test --format '{{.Id}}')" = "$image_id"
+          syft "docker:$image_id" --source-name dev-container --source-version "$image_id" --scope squashed \
+            -o cyclonedx-json=sbom.json -o syft-json=syft.json
+          test "$(docker image inspect dev-container:test --format '{{.Id}}')" = "$image_id"
+          jq -e --arg id "$image_id" '.source.metadata.imageID == $id' syft.json
+          jq -e '.source | {id, name, version, type, metadata: (.metadata | {imageID, architecture, os})}' syft.json > evidence/source.json
+          cat evidence/source.json
+          sha256sum sbom.json > evidence/input.sha256
+
+      - name: Test the merge image
+        if: inputs.side == 'merge'
+        working-directory: control
+        run: PYTHONPATH="$RUNNER_TEMP/test-deps" "$RUNNER_TEMP/ci-venv/bin/python" scripts/native_image.py test
+
+      - name: Bind reports
+        id: report
+        working-directory: ${{ runner.temp }}
+        run: |
+          verifier="$GITHUB_WORKSPACE/control/scripts/native_image.py"
+          SBOM_ONLY=1 GITHUB_SHA="$EXPECTED_SHA" GITHUB_WORKSPACE="$SOURCE_ROOT" \
+            python3 -I "$verifier" report
+          echo "binding=$(sha256sum evidence/metadata.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Upload native inputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-${{ github.run_id }}-${{ github.run_attempt }}-delta-${{ inputs.side }}-${{ env.ARCH }}
+          path: |
+            ${{ runner.temp }}/evidence/
+            ${{ runner.temp }}/sbom.json
+          if-no-files-found: error

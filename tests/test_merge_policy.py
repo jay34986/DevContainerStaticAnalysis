@@ -94,7 +94,7 @@ def test_mixed(name):
 
 
 @pytest.mark.parametrize("path", [
-    "scripts/ci_changes.py", "scripts/ci_pytest.py", "tests/new.py", "config/.markdownlint.yml",
+    "tests/docker_image_test.py", "scripts/ci_changes.py", "scripts/ci_pytest.py", "tests/new.py", "config/.markdownlint.yml",
     "scripts/dependency_versions.py", "scripts/generate_readme.py", "scripts/dependabot_triage.py",
     "scripts/merge_policy.py", "config/merge-policy.json", "README.md", "unknown", "package-lock.json",
     ".github/dependabot.yml", ".devcontainer/devcontainer.json",
@@ -125,6 +125,7 @@ def test_other_edits(new):
 @pytest.mark.parametrize("path,old,new", [
     (fixtures.BOOTSTRAP, "pip==1.0.0", "pip==1.0.1"),
     (fixtures.DOCKER, "FROM alpine:1.0.0", "FROM alpine:1.0.1"),
+    (fixtures.DOCKER, "FROM alpine:1.0.0", "FROM alpine:1.0.0\nRUN echo maintenance"),
     (fixtures.ACTION, fixtures.workflow("a" * 40), fixtures.workflow("b" * 40)),
     (fixtures.PIP, "yamllint==1.0.0", "yamllint==1.0.1\n-r other.txt"),
 ])

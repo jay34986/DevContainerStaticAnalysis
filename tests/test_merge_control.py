@@ -59,6 +59,11 @@ def lab(keys, monkeypatch, observer, push_steps):
     for i, name in enumerate(sorted(s.jobs), 1):
         s.jobs[name].update(id=i, steps=deepcopy(push_steps[name]), check_run_url=f"{c.ci.API}/check-runs/{i}")
         s.checks[i] = dict(deepcopy(producer), id=i, name=name, check_suite=dict(id=23))
+    for name in c.ci.PR_ONLY.values():
+        i += 1
+        s.jobs[name] = dict(f.job, name=name, id=i, head_sha=NEW, conclusion="skipped", steps=[],
+                            check_run_url=f"{c.ci.API}/check-runs/{i}")
+        s.checks[i] = dict(deepcopy(producer), id=i, name=name, conclusion="skipped", check_suite=dict(id=23))
     s.archives = {}
     s.fixture = f
     original = f.gh.get.side_effect
@@ -604,3 +609,9 @@ def test_push_requires_arm(lab):
     jobs.remove(arm)
     with pytest.raises(e.jev.ReviewError, match="post_inventory"):
         c.push_jobs(jobs, lab.pushes[0], NEW)
+
+
+def test_push_rejects_pr_job(lab):
+    lab.jobs["compare"]["conclusion"] = "success"
+    with pytest.raises(e.jev.ReviewError, match="post_job"):
+        c.push_jobs(list(lab.jobs.values()), lab.pushes[0], NEW)
