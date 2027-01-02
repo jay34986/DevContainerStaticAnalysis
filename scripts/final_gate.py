@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+from datetime import timedelta
 
 import yaml
 
@@ -82,6 +83,12 @@ def evaluate(gh, number, download, clock=ev.policy.utcnow):
                 <= ev.policy.policy()["max_age_seconds"], "expired")
         gates[stage] = "pass:current"
         gates["approval"] = "pass:policy_and_tests"
+        expires = min(
+            timestamp(record["expires_at"]),
+            timestamp(inventory["acquisition"]["started_at"]) +
+            timedelta(seconds=ev.policy.policy()["max_age_seconds"]))
+        result.update(paths=sorted(paths), ci_digest=evidence.digest(normal),
+                      tree_sha=normal.get("tree_sha"), expires_at=expires.isoformat())
         result["evaluation"] = "PASS"
     except Exception as error:
         # Boundary for malformed archives, missing fields and transport failures.

@@ -1,0 +1,64 @@
+# E-11　develop 向け単発マージ（停止中）
+
+関連 #198 / #204 / #218。残存リスクは #232。今回の配備対象はライブラリとテストのみ。
+STOPPED=True、E-10 は従来どおり decision=HOLD、merge_authorized=false。
+起動 Workflow、資格情報、予約、再試行、Update branch は追加しない。
+
+## 方式
+
+[Auto-merge](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/automatically-merging-a-pull-request)
+は必須チェックとレビューの成立まで予約を保持する。Strict は両方式で必要。
+内部 Gate を必須化すると通常 PR にも結果が必要になる。予約中の DB・証拠失効、
+同一 head の再実行、停止は GitHub の自動解除条件だけでは扱えず、再判定と解除が要る。
+[Merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) の PUT を一度だけ使う。
+sha は head のみを拘束する。最新 base は GitHub の
+[Strict](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-status-checks-to-pass-before-merging)
+に依存する。設定変更と並行運用しない。最終 GET 後の停止、CI 再実行、期限切れを
+PUT と原子的に比較する機能はない。送信済みの要求は取り消せない。
+
+## E-12 で個別承認後に準備する変更
+
+| 対象 | 現在 → 提案 | 理由・復元 |
+| --- | --- | --- |
+| develop Ruleset 29414477 | active、bypass 空を維持。Strict off → on | 通常 PR も最新化が必要。停止・処理終了後に off に戻す |
+| 既存ルール | PR 必須、承認 0、削除・force 禁止、PR Validation Gate (Actions 15368)、CodeQL errors / high_or_higher 維持 | 内部 Gate は通常 PR に課さない |
+| Auto-merge | off を維持 | 予約不要 |
+| 実行 | 起動なし → 信頼済み単一オペレーターから一度だけ。別レビューで STOPPED 解除 | 再停止は E11_TARGET 削除、実行中断、STOPPED 復元。並行起動禁止 |
+| リポジトリ変数 | 未確認 → E11_TARGET に PR番号:develop完全SHA:head完全SHA | 事前値を記録し不明なら開始しない。終了時削除。秘密や認証には使わない |
+
+[GitHub の発火仕様](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+では GITHUB_TOKEN 由来の push は後続 CI を起動しない。既存 Workflow で確認した
+GITHUB_TOKEN と JEV_API_KEY は書込主体に使わない。Secrets・Variables 一覧は 403。
+まず既存所有者の認可済み GitHub CLI 等の利用者資格を確認する。対象 repo の Contents write
+（Workflow 更新には Workflows write も確認）、bypass なし、無人運用は別判断。
+利用可能な資格がなければ停止し、既存の限定 PAT 等を確認してから App の要否を判断する。
+通常の利用者 push でも branch 条件、Actions 制限、skip 指示等があるため Run 成功は別途確認する。
+
+## 一件の手順
+
+1. E-11 導入後の develop で両 push CI 成功を確認。自然追従済みを優先。
+   #246 は観測時 base 9c86de42、head ccc42225。旧証拠を破棄。必要なら別承認で
+   expected_head_sha 指定の Update branch を一件だけ行う。202 は受付のみ。
+   新 head と最新 base の一致・自然発火した新契約の PR Validation、CodeQL 完了を待つ。
+2. [E-10](final-gate.md) の独立したクリーン環境で最新 develop 完全 SHA を固定し、
+   git HEAD と照合。GitHub-hosted runner を使う場合も信頼済み ref に限定し、
+   PR の checkout、コード、依存、キャッシュ、環境変数を持ち込まない。独立した読み取り
+   資格で Contents、Actions、Checks、Pull requests、Metadata、Variables read と
+   上流公開タグ、実効ルールおよび bypass 一覧の可視性を確認。欠落時は HOLD。
+3. #246 の E-10 実測と限定実行に個別承認を得る。上記設定を再読し、単一の信頼済み
+   呼出元から scripts.merge_once.run_once(number, pinned, read_token, writer_token)
+   を一回だけ呼ぶ。writer_token は送信時だけ即時取得する関数。読み取りクライアントに
+   書込資格を渡さない。同一プロセス内の論理分離であり OS 隔離はない。PR 由来の入力を
+   実行しない。資格の対話待ちや外部判定 JSON の持込みは禁止。
+4. candidate_policy v2、trusted_ci（両 CPU・必須 Job・更新 Action・CodeQL）、
+   vulnerability_delta v3（不変の既存 Critical/High は記録、新規・悪化は拒否、不明は保留）、
+   revalidation、approval（方針とテスト）を E-10 で全件再収集して確認。
+   execution_safety は停止解除、対象指定、実効保護、最新 CI 全体の digest、PR と
+   head/base/merge、develop、期限の一致。DB 48h、CI 24h、評価 600s と各証拠の最短期限。
+5. PUT の成功・拒否・通信断を問わず PR、develop を再読。MERGED は応答 SHA と
+   閉じた merged PR、develop、親 [旧 base, head]、検証済み tree が一致した場合のみ。
+   HOLD_OPEN、HOLD_UNKNOWN、HOLD_MERGED_OBSERVED は全て停止。外部操作と応答消失は
+   区別できない場合がある。再送せず履歴・設定・PR・CI を所有者が照合する。
+6. 対象指定を解除。新 develop SHA で両 push CI の自然発火と成功を確認するまで次を止める。
+   未発火・失敗時は Issue、修正、回帰テスト後に再承認。復旧時も新しい checkout と
+   残り全候補の再評価から開始する。マージ済みの変更の取消は別承認の revert PR で行う。
