@@ -204,7 +204,8 @@ def test_install(control, monkeypatch, mode, specs):
     assert verify.main([mode, sha]) == 0
     options = calls[1][12:-len(specs)]
     if mode == "native-target":
-        assert options == ["--target", str(runner / "test-deps"), "--only-binary=:all:", "--platform", "any"]
+        assert options == ["--target", str(runner / "test-deps"), "--only-binary=:all:",
+                           "--platform", "any", "--python-version", "3.14"]
         assert len(calls) == 2
     else:
         assert options == [] and len(calls) == 3 and calls[-1][-1] == "check"
@@ -220,6 +221,15 @@ def test_failures(control, monkeypatch, failure):
         assert len(calls) == 1 and calls[0][3] == "venv"
     if failure == "late":
         assert calls[1][-2:] == list(COMMON)
+
+
+def test_native_python_version(control, monkeypatch):
+    _, sha, _ = control
+    calls = stub_install(control, monkeypatch, COMMON)
+    verify.run("native-target", sha)
+    install = calls[1]
+    assert install.count("--python-version") == 1
+    assert install[install.index("--python-version") + 1] == "3.14"
 
 
 def test_existing_target(control):

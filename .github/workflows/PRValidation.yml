@@ -214,6 +214,8 @@ jobs:
         run: |
           test "$(git -C control rev-parse HEAD)" = "$CONTROL_SHA"
           test -f control/scripts/integrated.py
+      - name: Verify and install comparison dependencies
+        run: python3 -I control/scripts/verify_test_requirements.py pyyaml-only "$CONTROL_SHA"
       - name: Checkout merge and parents
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -237,13 +239,12 @@ jobs:
         run: |
           curl -sSfL https://raw.githubusercontent.com/anchore/grype/v0.112.0/install.sh \
             | sh -s -- -b /usr/local/bin v0.112.0
-          python3 -m pip install --target "$RUNNER_TEMP/lib" PyYAML==6.0.3
           cd "$RUNNER_TEMP/reports"
           for folder in native-"$GITHUB_RUN_ID"-"$GITHUB_RUN_ATTEMPT"-delta-*; do
             mv "$folder" "${folder#"native-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-"}"
           done
           cd "$GITHUB_WORKSPACE/control"
-          PYTHONPATH="$RUNNER_TEMP/lib" python3 -m scripts.integrated "$RUNNER_TEMP/reports" "$RUNNER_TEMP/result"
+          "$RUNNER_TEMP/ci-venv/bin/python" -m scripts.integrated "$RUNNER_TEMP/reports" "$RUNNER_TEMP/result"
       - name: Store diagnostic result
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

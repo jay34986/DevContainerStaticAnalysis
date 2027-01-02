@@ -49,6 +49,9 @@ jobs:
             exit 1
           }
           python3 -I -c 'import runpy; runpy.run_path("control/scripts/native_image.py")["test_merge"]'
+      - name: Verify and install merge test dependencies
+        if: inputs.side == 'merge'
+        run: python3 -I control/scripts/verify_test_requirements.py native-target "$CONTROL_SHA"
       - name: Checkout source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -114,11 +117,7 @@ jobs:
       - name: Test the merge image
         if: inputs.side == 'merge'
         working-directory: control
-        run: |
-          python3 -m venv "$RUNNER_TEMP/ci-venv"
-          source "$RUNNER_TEMP/ci-venv/bin/activate"
-          python -m pip install --target "$RUNNER_TEMP/test-deps" --only-binary=:all: --platform any pytest-testinfra==10.2.2
-          PYTHONPATH="$RUNNER_TEMP/test-deps" python scripts/native_image.py test
+        run: PYTHONPATH="$RUNNER_TEMP/test-deps" "$RUNNER_TEMP/ci-venv/bin/python" scripts/native_image.py test
 
       - name: Bind reports
         id: report
