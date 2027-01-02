@@ -166,7 +166,8 @@ def run(mode, sha):
     if native:
         folder = root / "test-deps"
         folder.mkdir(mode=0o700)
-        options = ["--target", str(folder), "--only-binary=:all:", "--platform", "any"]
+        options = ["--target", str(folder), "--only-binary=:all:",
+                   "--platform", "any", "--python-version", "3.14"]
     with tempfile.TemporaryDirectory(dir=root) as home:
         env = {"HOME": home, "PATH": os.defpath, "PIP_CONFIG_FILE": os.devnull, "TMPDIR": home}
         execute([sys.executable, "-I", "-m", "venv", str(venv)], cwd=home, env=env, check=True)
