@@ -131,7 +131,7 @@ jobs:
             python3 -I "$verifier" report
           echo "binding=$(sha256sum evidence/metadata.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Upload native inputs
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: native-${{ github.run_id }}-${{ github.run_attempt }}-delta-${{ inputs.side }}-${{ env.ARCH }}
           path: |
