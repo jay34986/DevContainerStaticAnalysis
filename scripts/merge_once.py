@@ -1,14 +1,21 @@
 """E-11. One trusted invocation per develop tip. No workflow or live credentials installed."""
 
 import json
+import secrets
+import sys
 from http.client import HTTPSConnection
 
 from . import final_gate as gate
 from .dependabot_triage import REPOSITORY, branch_head, require, sha, timestamp
 
-STOPPED = True
 RULESET = 29414477
-VARIABLE = "E11_TARGET"
+
+
+def confirm(action, target):
+    """No stored permission. Each prompt requires a fresh, target-bound response."""
+    require(sys.stdin.isatty() and sys.stdout.isatty(), "terminal")
+    expected = f"{action} {target} {secrets.token_hex(8)}"
+    require(input(f"Type {expected} to proceed, otherwise HOLD: ") == expected, "stop")
 
 
 def protected(gh):
@@ -30,7 +37,6 @@ def protected(gh):
 
 def _put_merge(number, head, token):
     """Single request, no redirects or retries. Token provided only by the trusted operator."""
-    require(STOPPED is False, "stop")
     client = HTTPSConnection("api.github.com", timeout=15)
     try:
         path = f"/repos/{REPOSITORY}/pulls/{gate.ci.positive(number)}/merge"
@@ -63,7 +69,9 @@ def reconcile(gh, subject, tree, response):
 def execute(gh, number, pinned, download, send, clock=gate.ev.policy.utcnow):
     """Trusted caller supplies read client and isolated writer. Never accept serialized Gate results."""
     try:
-        require(STOPPED is False and gate.ci.positive(number) and branch_head(gh) == sha(pinned), "stop")
+        require(gate.ci.positive(number) and branch_head(gh) == sha(pinned), "stop")
+        target = f"{number}:{pinned}:{sha(gh.get(f'pulls/{number}')['head']['sha'])}"
+        confirm("START", target)
         result = gate.evaluate(gh, number, download, clock)
         gates = result["gates"]
         require(result["evaluation"] == "PASS" and all(gates[k].startswith("pass:") for k in (
@@ -72,7 +80,8 @@ def execute(gh, number, pinned, download, send, clock=gate.ev.policy.utcnow):
         head = sha(subject["head_sha"])
         tree = sha(result["tree_sha"])
         require(subject["number"] == number and subject["develop_sha"] == subject["base_sha"] == pinned
-                and result["delta_policy"] == 3, "identity")
+                and target == f"{number}:{pinned}:{head}" and result["delta_policy"] == 3, "identity")
+        confirm("MERGE", target)
         latest = gate.ci.inspect(gh, subject, set(result["paths"]), clock())
         require(gate.evidence.digest(latest) == result["ci_digest"], "ci_changed")
         protected(gh)
@@ -82,9 +91,7 @@ def execute(gh, number, pinned, download, send, clock=gate.ev.policy.utcnow):
                 and pr["user"]["login"] == "dependabot[bot]" and pr["base"]["ref"] == "develop"
                 and pr["head"]["sha"] == head and pr["base"]["sha"] == pinned
                 and pr["merge_commit_sha"] == sha(subject["merge_sha"]), "changed")
-        require(branch_head(gh) == pinned and gh.get(f"actions/variables/{VARIABLE}")["value"]
-                == f"{number}:{pinned}:{head}" and STOPPED is False
-                and clock() < timestamp(result["expires_at"]), "execution_safety")
+        require(branch_head(gh) == pinned and clock() < timestamp(result["expires_at"]), "execution_safety")
     except Exception:
         return "HOLD"
     try:
