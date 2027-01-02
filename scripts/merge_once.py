@@ -81,6 +81,7 @@ def execute(gh, number, pinned, download, send, clock=gate.ev.policy.utcnow):
         tree = sha(result["tree_sha"])
         require(subject["number"] == number and subject["develop_sha"] == subject["base_sha"] == pinned
                 and target == f"{number}:{pinned}:{head}" and result["delta_policy"] == 3, "identity")
+        confirm("MERGE", target)
         latest = gate.ci.inspect(gh, subject, set(result["paths"]), clock())
         require(gate.evidence.digest(latest) == result["ci_digest"], "ci_changed")
         protected(gh)
@@ -91,8 +92,6 @@ def execute(gh, number, pinned, download, send, clock=gate.ev.policy.utcnow):
                 and pr["head"]["sha"] == head and pr["base"]["sha"] == pinned
                 and pr["merge_commit_sha"] == sha(subject["merge_sha"]), "changed")
         require(branch_head(gh) == pinned and clock() < timestamp(result["expires_at"]), "execution_safety")
-        confirm("MERGE", target)
-        require(clock() < timestamp(result["expires_at"]), "expired")
     except Exception:
         return "HOLD"
     try:

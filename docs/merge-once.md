@@ -4,6 +4,9 @@
 対話許可なしでは HOLD。E-10 は従来どおり decision=HOLD、merge_authorized=false。
 起動 Workflow、資格情報、予約、再試行、Update branch は追加しない。
 
+対話方式は #246 の初回限定実証用の暫定経路。毎回人間が START と MERGE を入力するため、
+定常運用の自動化は未完了。無人実行方式は実証後に検討する。
+
 ## 方式
 
 [Auto-merge](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/automatically-merging-a-pull-request)
@@ -20,7 +23,7 @@ PUT と原子的に比較する機能はない。送信済みの要求は取り�
 
 | 対象 | 現在 → 提案 | 理由・復元 |
 | --- | --- | --- |
-| develop Ruleset 29414477 | active、bypass 空を維持。Strict off → on | 通常 PR も最新化が必要。停止・処理終了後に off に戻す |
+| develop Ruleset 29414477 | active、bypass 空を維持。Strict off → on | 通常 PR も最新化が必要。処理終了・運用停止後も Strict を維持 |
 | 既存ルール | PR 必須、承認 0、削除・force 禁止、PR Validation Gate (Actions 15368)、CodeQL errors / high_or_higher 維持 | 内部 Gate は通常 PR に課さない |
 | Auto-merge | off を維持 | 予約不要 |
 | 実行 | 信頼済み端末で一件ずつ明示許可。並行起動禁止 | 入力しない、または送信前に中断 |
@@ -29,7 +32,7 @@ PUT と原子的に比較する機能はない。送信済みの要求は取り�
 Settings → Rules → Rulesets → protect-develop (29414477) で Require status checks to pass
 内の Require branches to be up to date before merging だけをオンにして保存。
 変更前後に rulesets/29414477 と rules/branches/develop を取得し、更新日時以外は
-Strict のみの変更と確認する。切り戻しは停止後に同じ項目だけオフにし、再照合する。
+Strict のみの変更と確認する。別途切り戻しを決定した場合のみ、停止後に同じ項目だけオフにし、再照合する。
 [公式権限表](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)
 では Ruleset 更新は Administration write、Actions 変数の取得・変更は Variables read・write。
 本方式に Variables 権限は不要。API の 403 はリポジトリ管理者でも発生する。
@@ -45,7 +48,7 @@ GITHUB_TOKEN と JEV_API_KEY は書込主体に使わない。
 ## 一件の手順
 
 1. E-11 導入後の develop で両 push CI 成功を確認。自然追従済みを優先。
-   #246 は観測時 base 9c86de42、head ccc42225。旧証拠を破棄。必要なら別承認で
+   #246 は観測時 base 9c86de42、head ccc42225。旧証拠を破棄。E-12D の承認済み条件が成立した場合のみ再承認なしで
    expected_head_sha 指定の Update branch を一件だけ行う。202 は受付のみ。
    新 head と最新 base の一致・自然発火した新契約の PR Validation、CodeQL 完了を待つ。
 2. [E-10](final-gate.md) の独立したクリーン環境で最新 develop 完全 SHA を固定し、
@@ -58,22 +61,24 @@ GITHUB_TOKEN と JEV_API_KEY は書込主体に使わない。
    を一回だけ呼ぶ。writer_token は送信時だけ即時取得する関数。読み取りクライアントに
    書込資格を渡さない。同一プロセス内の論理分離であり OS 隔離はない。PR 由来の入力を
    実行しない。資格の対話待ちや外部判定 JSON の持込みは禁止。
-   標準入出力が端末であることを確認し、表示された START と MERGE の各行を、
-   承認済みの PR番号:develop完全SHA:head完全SHA と照合してからそれぞれ入力する。
+   標準入出力が端末であることを確認し、表示された START 行を、
+   承認済みの PR番号:develop完全SHA:head完全SHA と照合してから入力する。
    各行の末尾には毎回別の乱数が必要。空行・STOP・不一致・EOF は HOLD。
    評価中は Ctrl+C で中断できる。送信の有無が不明なら再送禁止。遠隔停止はない。
-   確認待ちにも CI・保護・PR は変わり得るため、即答できなければ中断する。
    古い入力は再利用できないが、同じ対象への新規許可や並行実行を防ぐ台帳はない。
    端末と呼出元は信頼境界内に置き、入力の自動化や内部送信関数の直接呼出しは禁止。
 4. candidate_policy v2、trusted_ci（両 CPU・必須 Job・更新 Action・CodeQL）、
    vulnerability_delta v3（不変の既存 Critical/High は記録、新規・悪化は拒否、不明は保留）、
    revalidation、approval（方針とテスト）を E-10 で全件再収集して確認。
-   execution_safety は停止解除、対象指定、実効保護、最新 CI 全体の digest、PR と
-   head/base/merge、develop、期限の一致。DB 48h、CI 24h、評価 600s と各証拠の最短期限。
-5. PUT の成功・拒否・通信断を問わず PR、develop を再読。MERGED は応答 SHA と
+   5 ゲートと対象の一致を確認後、同じ対象と新しい乱数を照合して MERGE 行を入力する。
+5. 入力後に execution_safety を確認する。最新 CI の digest、実効 Ruleset（Strict・CodeQL・
+   bypass なし）、PR の head・base・merge・状態、develop、証拠期限の順に再照合する。
+   DB 48h、CI 24h、評価 600s と各証拠の最短期限を適用する。
+   全条件を満たした場合のみ書込資格を取得し、PUT を一度だけ送信する。
+6. PUT の成功・拒否・通信断を問わず PR、develop を再読。MERGED は応答 SHA と
    閉じた merged PR、develop、親 [旧 base, head]、検証済み tree が一致した場合のみ。
    HOLD_OPEN、HOLD_UNKNOWN、HOLD_MERGED_OBSERVED は全て停止。外部操作と応答消失は
    区別できない場合がある。再送せず履歴・設定・PR・CI を所有者が照合する。
-6. プロセスを終了。新 develop SHA で両 push CI の自然発火と成功を確認するまで次を止める。
+7. プロセスを終了。新 develop SHA で両 push CI の自然発火と成功を確認するまで次を止める。
    未発火・失敗時は Issue、修正、回帰テスト後に再承認。復旧時も新しい checkout と
    残り全候補の再評価から開始する。マージ済みの変更の取消は別承認の revert PR で行う。

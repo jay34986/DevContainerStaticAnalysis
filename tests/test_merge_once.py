@@ -11,7 +11,7 @@ NOW = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
 
 @pytest.mark.parametrize("case", """
-ok stopped disabled hold wrong_pr wrong_base wrong_head malformed replay changed
+ok eof interrupt state digest stopped disabled hold wrong_pr wrong_base wrong_head malformed replay changed
 forbidden absent error late elapsed swapped candidate_policy trusted_ci vulnerability_delta revalidation strict bypass missing codeql api head base merge other run attempt
 codeql_attempt expired raced rejected lost external parents tree response unreadable
 """.split())
@@ -23,7 +23,7 @@ def test_once(monkeypatch, case):
     finish = f"MERGE 246:{BASE}:{HEAD} two"
     first = dict(stopped="", wrong_pr=start.replace("246", "247"), wrong_base=start.replace(BASE, TIP),
                  wrong_head=start.replace(HEAD, TIP), malformed="START", replay=start.replace("one", "old"))
-    second = dict(changed=finish.replace(HEAD, TIP), late="STOP")
+    second = dict(changed=finish.replace(HEAD, TIP), late="STOP", eof=EOFError(), interrupt=KeyboardInterrupt())
     prompt = Mock(side_effect=[first.get(case, start), second.get(case, finish)])
     monkeypatch.setattr("builtins.input", prompt)
     subject = dict(number=246, base_sha=BASE, develop_sha=BASE, head_sha=HEAD, merge_sha=MERGE)
@@ -39,12 +39,19 @@ def test_once(monkeypatch, case):
                   paths=["workflow"], ci_digest=m.gate.evidence.digest(ci),
                   expires_at=NOW.isoformat() if case == "expired" else "2027-01-01T00:05:00Z")
     monkeypatch.setattr(m.gate, "evaluate", Mock(return_value=result))
-    if case in ci:
-        ci[case] += 1
-    monkeypatch.setattr(m.gate.ci, "inspect", Mock(return_value=ci))
+
+    def after_merge():
+        return prompt.call_count == 2
+
+    def inspect(*args):
+        if after_merge() and case in (*ci, "digest"):
+            return {**ci, case: ci.get(case, 0) + 1}
+        return ci
+
+    monkeypatch.setattr(m.gate.ci, "inspect", inspect)
     policy = dict(id=m.RULESET, source=m.REPOSITORY, target="branch", enforcement="active",
-                  bypass_actors=[1] if case == "bypass" else [])
-    checks = dict(strict_required_status_checks_policy=case != "strict", required_status_checks=[
+                  bypass_actors=[])
+    checks = dict(strict_required_status_checks_policy=True, required_status_checks=[
         dict(context="PR Validation Gate", integration_id=15368)])
     scanning = dict(code_scanning_tools=[] if case == "codeql" else [
         dict(tool="CodeQL", security_alerts_threshold="high_or_higher", alerts_threshold="errors")])
@@ -53,29 +60,34 @@ def test_once(monkeypatch, case):
                   required_status_checks=checks, code_scanning=scanning).items()]
     pr = dict(state="open", draft=False, mergeable=True, mergeable_state="clean", auto_merge=None,
               user=dict(login="human" if case == "other" else "dependabot[bot]"),
-              head=dict(sha=TIP if case in ("head", "swapped") else HEAD), base=dict(ref="develop", sha=TIP if case == "base" else BASE),
-              merge_commit_sha=TIP if case == "merge" else MERGE, merged=False)
+              head=dict(sha=HEAD), base=dict(ref="develop", sha=BASE),
+              merge_commit_sha=MERGE, merged=False)
+    changes = dict(head=dict(head=dict(sha=TIP)), base=dict(base=dict(ref="develop", sha=TIP)),
+                   merge=dict(merge_commit_sha=TIP), state=dict(state="closed"))
     send = Mock(return_value=dict(merged=True, sha=BASE if case == "response" else TIP))
     if case in ("lost", "external", "rejected"):
         send.side_effect = TimeoutError
-    tips = iter([BASE, TIP if case == "raced" else BASE, BASE if case == "rejected" else TIP, TIP])
+    tips = iter([BASE if case == "rejected" else TIP, TIP])
 
     def get(path):
         if path.startswith("git/ref"):
-            return dict(object=dict(sha=next(tips)))
+            tip = TIP if after_merge() and case == "raced" else BASE
+            return dict(object=dict(sha=next(tips) if send.called else tip))
         if path.startswith("rulesets"):
             if case == "api":
                 raise OSError
-            return policy
+            return dict(policy, bypass_actors=[1]) if after_merge() and case == "bypass" else policy
         if path == "rules/branches/develop":
-            return [] if case == "missing" else rules
+            if after_merge() and case == "strict":
+                checks["strict_required_status_checks_policy"] = False
+            return [] if after_merge() and case == "missing" else rules
         if path == "pulls/246":
             if case in ("forbidden", "absent", "error"):
                 raise OSError(dict(forbidden=403, absent=404, error=500)[case])
-            if case == "swapped" and not prompt.called:
-                return dict(head=dict(sha=HEAD))
+            if case == "swapped" and prompt.called:
+                return dict(pr, head=dict(sha=TIP))
             if not send.called or case == "rejected":
-                return pr
+                return dict(pr, **changes.get(case, {})) if after_merge() else pr
             if case == "unreadable":
                 raise OSError
             return dict(pr, state="closed", merged=True, merge_commit_sha=BASE if case == "external" else TIP)
@@ -87,14 +99,22 @@ def test_once(monkeypatch, case):
     monkeypatch.setattr(m.gate.read_probe, "Reader", Mock(return_value=Mock(get=get)))
     monkeypatch.setattr(m, "_put_merge", send)
     execute = m.execute
+
     def clock():
-        return NOW.replace(minute=5) if case == "elapsed" and prompt.call_count == 2 else NOW
+        return NOW.replace(minute=5) if case == "elapsed" and after_merge() else NOW
 
     monkeypatch.setattr(m, "execute", lambda *args: execute(*args, clock=clock))
+    if case == "interrupt":
+        with pytest.raises(KeyboardInterrupt):
+            m.run_once(246, BASE, "read", writer)
+        assert after_merge()
+        writer.assert_not_called()
+        send.assert_not_called()
+        return
     status = m.run_once(246, BASE, "read", writer)
     if case in first or case == "disabled":
         m.gate.evaluate.assert_not_called()
-    if case in second:
+    if case in second or case in changes or case in (*ci, "digest", "elapsed", "strict", "bypass", "missing", "raced"):
         assert prompt.call_count == 2
     expected = dict(ok="MERGED", rejected="HOLD_OPEN", lost="HOLD_MERGED_OBSERVED",
                     **dict.fromkeys("external parents tree response unreadable".split(), "HOLD_UNKNOWN"))
