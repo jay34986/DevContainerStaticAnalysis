@@ -87,6 +87,18 @@ def responses(monkeypatch):
     for job in items:
         data[f'check-runs/{job["id"]}'] = dict(id=job["id"], name=job["name"], head_sha=HEAD, app=APP,
                                               check_suite={"id": 23}, status="completed", conclusion=job["conclusion"])
+    analysis = dict(run(), id=124, workflow_id=ci.CODEQL_ID, path=ci.CODEQL_PATH, check_suite_id=24)
+    data[f"actions/workflows/{ci.CODEQL_ID}/runs?event=pull_request&head_sha={HEAD}&per_page=100&page=1"] = dict(
+        total_count=1, workflow_runs=[analysis])
+    data["check-suites/24"] = dict(data["check-suites/23"], id=24)
+    analyses = []
+    for index, lang in enumerate(("actions", "python"), 50):
+        name = f"Analyze ({lang})"
+        url = f"check-runs/{index}"
+        steps = [dict(name=n, **SUCCESS) for n in ("Checkout", "Initialize CodeQL", "Analyze and wait for SARIF processing")]
+        analyses.append(dict(items[0], name=name, id=index, run_id=124, steps=steps, check_run_url=f"{ci.API}/{url}"))
+        data[url] = dict(id=index, name=name, head_sha=HEAD, app=APP, check_suite={"id": 24}, **SUCCESS)
+    data["actions/runs/124/attempts/2/jobs?per_page=100"] = dict(total_count=2, jobs=analyses)
     for commit in (BASE, HEAD, MERGE):
         tree = BASE if commit == BASE else HEAD
         data[f"git/commits/{commit}"] = dict(sha=commit, parents=[dict(sha=BASE), dict(sha=HEAD)], tree=dict(sha=tree))
@@ -393,7 +405,7 @@ def test_observe(row, monkeypatch, change):
     gh.pages.return_value = []
     if change == "review_error":
         gh.pages.side_effect = t.ReviewError("pagination interrupted")
-    monkeypatch.setattr(ci, "inspect", lambda *args: {"started_at": TIME, "run_id": 123})
+    monkeypatch.setattr(ci, "inspect", lambda *args: {"started_at": TIME, "run_id": 123, "codeql": {"started_at": TIME}})
     ev.observe(gh, row, mp.fixtures.DEVELOP, NOW)
     for key in ev.KINDS:
         gate = row["gates"][key]
@@ -535,7 +547,7 @@ def test_stages(row, monkeypatch, error, acquisition, structure):
 
 def test_expired_observation(row, monkeypatch):
     monkeypatch.setattr(ev, "current", lambda *args: MERGE)
-    monkeypatch.setattr(ci, "inspect", lambda *args: dict(run_id=123, started_at=TIME))
+    monkeypatch.setattr(ci, "inspect", lambda *args: dict(run_id=123, started_at=TIME, codeql=dict(started_at=TIME)))
     gh = Mock()
     gh.get.side_effect = ev.AcquisitionError("archive")
     gh.pages.return_value = []
@@ -582,3 +594,24 @@ def test_jev_rejects_nonauto_choice(receipt):
     answer["probabilities"].update(AUTO_APPROVE=0.35, HUMAN_REVIEW=0.05, UNCERTAIN=0.60)
     with pytest.raises(t.ReviewError, match="thresholds"):
         match(receipt, options)
+
+
+@pytest.mark.parametrize("name", ci.PR_ONLY)
+@pytest.mark.parametrize("result", ["missing", "failure", "skipped"])
+def test_required_integrated_jobs(name, result):
+    items = jobs()
+    job = next(j for j in items if j["name"] == name)
+    if result == "missing":
+        items.remove(job)
+    else:
+        job["conclusion"] = result
+    with pytest.raises(t.ReviewError):
+        ci.verify_jobs(items, TARGET, run(), {PATH})
+
+
+def test_codeql_inventory(responses):
+    page = responses["actions/runs/124/attempts/2/jobs?per_page=100"]
+    page["jobs"].pop()
+    page["total_count"] = 1
+    with pytest.raises(t.ReviewError, match="codeql_inventory"):
+        inspect(responses)

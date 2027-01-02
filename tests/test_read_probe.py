@@ -182,7 +182,8 @@ def probe(monkeypatch, tmp_path, capsys):
             if case == "ci_expired":
                 raise p.ev.ci.ExpiredRun("old")
             if case in ("approval", "delta") or target["number"] == 3:
-                return dict(started_at=mp.NOW.isoformat(), run_id=123)
+                return dict(started_at=mp.NOW.isoformat(), run_id=123, codeql=dict(started_at=mp.NOW.isoformat()),
+                            jobs={}, attempt=1)
             return p.ev.ci.run_inventory(gh, target)
 
         monkeypatch.setattr(p.ev.ci, "inspect", inspect)
@@ -197,7 +198,7 @@ def probe(monkeypatch, tmp_path, capsys):
             monkeypatch.setattr(p.ev, "observe", undated)
         if case == "delta":
             monkeypatch.setattr(p.ev.approval_evidence, "inspect", lambda *args: {"review": "current_head"})
-            monkeypatch.setattr(p.ev.ci, "artifact_metadata", lambda *args: {"id": 99})
+            monkeypatch.setattr(p.delta, "inventory", lambda *args: (dict(run_id=123, jobs={}, attempt=1), {"comparison": {"id": 99}}))
         status = p.main()
         return status, json.loads(capsys.readouterr().out), path.read_text()
 

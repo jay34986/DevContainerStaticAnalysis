@@ -93,7 +93,7 @@ API は原子的スナップショットではないため、観測間だけの�
    同じ head の該当 run を成功で絞らず、下記の規則で選ぶ。関連 PR 配列が過去時点の不変な記録とは仮定しない。
    REST の run・suite・job・check の head_sha が PR head と一致する形だけをサポートする。
    別形式は未確認とする。[イベントの GITHUB_SHA](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
-   は PR の検証用マージ。changes、unit、image、dockerfile で checkout 直後の HEAD と比較し、
+   は PR の検証用マージ。changes、unit、dockerfile で checkout 直後の HEAD と比較し、
    SHA を含む固定ステップの成功を要求する。過去 run に現在の merge SHA を代入しない。
 3. [Jobs](https://docs.github.com/en/rest/actions/workflow-jobs) の通常一覧は既定 latest。
    run_attempt 指定で全件を要求し、部分再実行を過去の成功で補わない。100件超や件数不一致も保留。
@@ -101,6 +101,9 @@ API は原子的スナップショットではないため、観測間だけの�
    [Check](https://docs.github.com/en/rest/checks/runs) と [Suite](https://docs.github.com/en/rest/checks/suites)
    の ID、GitHub Actions App（期待値 15368 と slug）、対象、状態と結論を照合する。
 4. ci_changes.select_jobs が unit、image、dockerfile を要求する場合に限定し、changes と gate も必須とする。
+   PR では image の代わりに base/merge 各 amd64 と arm64 の Native image と compare を必須とする。
+   CodeQL Advanced（455030162、.github/workflows/CodeQL.yml）も同じ対象で独立に最新 run を選び、
+   actions と python の両方について attempt、Job、ステップ、Check、Suite を照合する。
    必須ジョブの workflow 内の全明示ステップを順序付きで照合する。README の生成・lint、pytest、
    ビルド、Syft、Grype、実コンテナテストを含む。[既存の main 向け --check](pr-validation.md) を維持する。
    不要ジョブは skipped 限定。actions は呼出元の skip または両子ジョブの skip を要求する。
@@ -109,10 +112,10 @@ API は原子的スナップショットではないため、観測間だけの�
    updated_at は更新時刻として記録し、完了の観測には最終成功ジョブの completed_at を別記する。
    #218 で実測し、利用直前に全 SHA、run、レビュー、時刻と保護を再確認する。
 
-[Artifacts API](https://docs.github.com/en/rest/actions/artifacts) から devcontainer-security の一意性、
+[Artifacts API](https://docs.github.com/en/rest/actions/artifacts) から同じ attempt の native 4件と comparison 1件の一意性、
 ID、run、head、作成・失効時刻、digest を調べる。attempt、生成 job、merge の帰属は未立証のため null。
 Issue #217 では独立した信頼済み発行元がこの組と digest を認証し、match_archive で取得バイトも比較する必要がある。
-重複、期限切れ、欠損、前回 attempt の残存、自己申告は採用しない。現在は trusted=false で差分ゲートは未実装。
+重複、期限切れ、欠損、前回 attempt の残存、自己申告は採用しない。REST だけでは trusted=false。署名付き合成証拠の検証も実行環境の認証にはならない。
 
 ## 承認
 

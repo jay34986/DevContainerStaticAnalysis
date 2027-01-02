@@ -89,10 +89,10 @@ def observe_ci(gh, target, paths, state):
     # Archive provenance belongs to #217. Keep its failure separate from the job observations.
     archive = info["archive_observation"] = diagnostic()
     try:
-        artifacts = gh.get(f'actions/runs/{info["run_id"]}/artifacts?per_page=100')
-        require(type(artifacts["total_count"]) is int and isinstance(artifacts["artifacts"], list)
-                and artifacts["total_count"] == len(artifacts["artifacts"]), "partial_artifacts")
-        info["artifact"] = ci.artifact_metadata(artifacts["artifacts"], info, policy.utcnow())
+        from . import delta_evidence
+        producer, artifacts = delta_evidence.inventory(gh, target, policy.utcnow())
+        require(all(info[k] == producer[k] for k in ("run_id", "attempt", "jobs")), "mixed_ci")
+        info["artifacts"] = artifacts
         archive.update(acquisition="collected", structure="valid")
         archive["uncertainty"].append("producer_unverified")
     except ERRORS as error:
@@ -139,7 +139,8 @@ def observe(gh, row, develop, start):
     for kind, state in states.items():
         expiry = start + timedelta(seconds=600)
         if kind == "trusted_ci" and state["details"]:
-            expiry = min(expiry, timestamp(state["details"]["started_at"]) + timedelta(hours=24))
+            for run in (state["details"], state["details"]["codeql"]):
+                expiry = min(expiry, timestamp(run["started_at"]) + timedelta(hours=24))
         if now >= expiry:
             state["freshness"] = "expired"
         elif start > now:

@@ -323,7 +323,7 @@ def test_rule_identity_change(tmp_path, monkeypatch):
     assert old["comparison"] != current["comparison"]
     assert dict(old, comparison=current["comparison"]) == current
     target = dict(base_sha="base")
-    result = tmp_path / "vulnerability-delta"
+    result = tmp_path / "comparison"
     result.mkdir()
     native.save(result / "delta.json", dict(identity=target, rules=old))
     monkeypatch.setattr(scan, "git_dockerfile", lambda commit: ("blob", scan.DOCKERFILE.read_bytes()))

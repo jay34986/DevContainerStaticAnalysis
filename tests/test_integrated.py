@@ -73,61 +73,7 @@ def test_inputs(tmp_path, monkeypatch, bad):
     config = dict(version=1, exceptions=[])
     monkeypatch.setattr(scan.delta, "CONFIG", tmp_path / "exceptions.json")
     native.save(scan.delta.CONFIG, config)
-    bindings = {}
-    for side in scan.SIDES:
-        subject = evidence.checkout(target, info, identity.BASE if side == "base" else identity.HEAD, side)
-        for cpu, (runner, machine, code) in native.ARCHES.items():
-            key = f"delta-{side}-{cpu}"
-            folder = root / key
-            directory = folder / "evidence"
-            directory.mkdir(parents=True)
-            old = tmp_path / ("devcontainer-security-" + cpu)
-            for name in ("sbom.json", "evidence/input.sha256", "evidence/source.json", "evidence/inventory.json",
-                         "evidence/syft.txt", "evidence/syft.yaml"):
-                shutil.copy(old / name, folder / name)
-            image = ci.load(old / "evidence/native.json")
-            case = bad if key == "delta-merge-arm64" else "ok"
-            header = b"\x7fELF\x02\x01" + bytes(12) + code.to_bytes(2, "little")
-            image.update(runner=runner, machine=machine, container=machine, config_digest=image["image"],
-                         binaries={k: [k, header.hex()] for k in
-                                   ("actionlint", "ghalint", "hadolint", "shellcheck", "aws", "node", "python3.14", "rg")})
-            if side == "merge":
-                image["test_origin"] = "source" if case == "origin" or bad == "maintenance" else "control"
-                if bad == "maintenance":
-                    updated = b"FROM tools:2 AS extra\n" + test_native.DOCKERFILE + b"RUN echo new-version\n"
-                    scan.DOCKERFILE.write_bytes(updated)
-                    stages = native.external_stages(updated.decode())
-                    observed, materials = test_native.bases(stages, cpu)
-                    image.update(dockerfile=native.docker_identity(("blob", updated)), stages=stages,
-                                 observed=observed, materials=materials,
-                                 resolved=native.resolved_bases(cpu, stages, observed, materials))
-                (directory / "test-image").write_text("other" if case == "test-image" else image["image"])
-            if case in ("runner", "config_digest"):
-                image[case] = "other"
-            if case == "elf":
-                image["binaries"]["rg"][1] = "00"
-            if case == "external":
-                image["materials"].append(dict(uri="git+https://example.org"))
-            if case == "material":
-                image["materials"].clear()
-            if case == "syft":
-                source = ci.load(directory / "source.json")
-                source["metadata"]["imageID"] = "other"
-                native.save(directory / "source.json", source)
-            native.save(directory / "native.json", image)
-            hashes = {str(p.relative_to(folder)): scan.sha256(p) for p in folder.rglob("*") if p.is_file()}
-            meta = dict(subject, arch=cpu, hashes=hashes)
-            if case in ("attempt", "run_id", "checkout_sha"):
-                meta[case] = "other"
-            path = directory / "metadata.json"
-            native.save(path, meta)
-            bindings[key] = "other" if case == "binding" else scan.sha256(path)
-            if case == "hash":
-                (directory / "inventory.json").write_text("changed")
-            if case == "missing":
-                folder.rename(tmp_path / "missing")
-            if case == "extra":
-                (root / "extra").mkdir()
+    bindings, subject = native_inputs(tmp_path, root, target, info, bad)
     legacy.mock_checkout(monkeypatch, subject, test_native.DOCKERFILE, config)
     db = dict(status=dict(built=legacy.TIME, schemaVersion="v6"))
     db["distribution"] = db["status"].copy()
@@ -290,3 +236,62 @@ def test_local_backend(monkeypatch):
     monkeypatch.setattr(suite.subprocess, "check_output", Mock(side_effect=AssertionError))
     assert list(suite.host.__wrapped__()) == [host.return_value]
     host.assert_called_once_with("local://")
+
+
+def native_inputs(tmp_path, root, target, info, bad):
+    bindings = {}
+    for side in scan.SIDES:
+        subject = evidence.checkout(target, info, identity.BASE if side == "base" else identity.HEAD, side)
+        for cpu, (runner, machine, code) in native.ARCHES.items():
+            key = f"delta-{side}-{cpu}"
+            folder = root / key
+            directory = folder / "evidence"
+            directory.mkdir(parents=True)
+            old = tmp_path / ("devcontainer-security-" + cpu)
+            for name in ("sbom.json", "evidence/input.sha256", "evidence/source.json", "evidence/inventory.json",
+                         "evidence/syft.txt", "evidence/syft.yaml"):
+                shutil.copy(old / name, folder / name)
+            image = ci.load(old / "evidence/native.json")
+            case = bad if key == "delta-merge-arm64" else "ok"
+            header = b"\x7fELF\x02\x01" + bytes(12) + code.to_bytes(2, "little")
+            image.update(runner=runner, machine=machine, container=machine, config_digest=image["image"],
+                         binaries={k: [k, header.hex()] for k in
+                                   ("actionlint", "ghalint", "hadolint", "shellcheck", "aws", "node", "python3.14", "rg")})
+            if side == "merge":
+                image["test_origin"] = "source" if case == "origin" or bad == "maintenance" else "control"
+                if bad == "maintenance":
+                    updated = b"FROM tools:2 AS extra\n" + test_native.DOCKERFILE + b"RUN echo new-version\n"
+                    scan.DOCKERFILE.write_bytes(updated)
+                    stages = native.external_stages(updated.decode())
+                    observed, materials = test_native.bases(stages, cpu)
+                    image.update(dockerfile=native.docker_identity(("blob", updated)), stages=stages,
+                                 observed=observed, materials=materials,
+                                 resolved=native.resolved_bases(cpu, stages, observed, materials))
+                (directory / "test-image").write_text("other" if case == "test-image" else image["image"])
+            if case in ("runner", "config_digest"):
+                image[case] = "other"
+            if case == "elf":
+                image["binaries"]["rg"][1] = "00"
+            if case == "external":
+                image["materials"].append(dict(uri="git+https://example.org"))
+            if case == "material":
+                image["materials"].clear()
+            if case == "syft":
+                source = ci.load(directory / "source.json")
+                source["metadata"]["imageID"] = "other"
+                native.save(directory / "source.json", source)
+            native.save(directory / "native.json", image)
+            hashes = {str(p.relative_to(folder)): scan.sha256(p) for p in folder.rglob("*") if p.is_file()}
+            meta = dict(subject, arch=cpu, hashes=hashes)
+            if case in ("attempt", "run_id", "checkout_sha"):
+                meta[case] = "other"
+            path = directory / "metadata.json"
+            native.save(path, meta)
+            bindings[key] = "other" if case == "binding" else scan.sha256(path)
+            if case == "hash":
+                (directory / "inventory.json").write_text("changed")
+            if case == "missing":
+                folder.rename(tmp_path / "missing")
+            if case == "extra":
+                (root / "extra").mkdir()
+    return bindings, subject

@@ -13,6 +13,8 @@ from .dependabot_triage import require, sha, timestamp
 REPO_ID = 971908696
 APP_ID = 15368
 WORKFLOW_ID = 448359640
+CODEQL_ID = 455030162
+CODEQL_PATH = ".github/workflows/CodeQL.yml"
 PATH = ".github/workflows/PRValidation.yml"
 API = f"https://api.github.com/repos/{t.REPOSITORY}"
 JOBS = {
@@ -125,10 +127,10 @@ def run_inventory(gh, target, *, workflow_id=WORKFLOW_ID, event="pull_request"):
     return sorted(runs, key=lambda r: r["run_number"])
 
 
-def latest(runs, target):
+def latest(runs, target, workflow_id=WORKFLOW_ID, path=PATH):
     """Choose by workflow sequence first. Never retry selection after a failed check."""
     for item in runs:
-        require(positive(item["workflow_id"]) == WORKFLOW_ID and item["path"] == PATH
+        require(positive(item["workflow_id"]) == workflow_id and item["path"] == path
                 and item["event"] == "pull_request" and item["head_sha"] == target["head_sha"]
                 and positive(item["repository"]["id"]) == REPO_ID, "workflow")
     run = newest_completed(runs)
@@ -242,15 +244,41 @@ def verify_checks(gh, target, run, now, validate):
                                           if j["conclusion"] == "success").isoformat())
 
 
+def codeql(gh, target, now):
+    runs = run_inventory(gh, target, workflow_id=CODEQL_ID)
+    run = latest(runs, target, CODEQL_ID, CODEQL_PATH)
+
+    def validate(jobs):
+        ids = {j["name"]: positive(j["id"]) for j in jobs}
+        require(len(set(ids.values())) == len(jobs) and set(ids) == {"Analyze (actions)", "Analyze (python)"},
+                "codeql_inventory")
+        steps = yaml.safe_load((t.ROOT / CODEQL_PATH).read_text())["jobs"]["analyze"]["steps"]
+        wanted = [step["name"] for step in steps]
+        for job in jobs:
+            require(job["run_id"] == run["id"] and job["run_attempt"] == run["run_attempt"]
+                    and job["head_sha"] == target["head_sha"] and job["status"] == "completed"
+                    and job["conclusion"] == "success", "codeql_job")
+            seen = [step for step in job["steps"] if step["name"] in wanted]
+            require([s["name"] for s in seen] == wanted and all(
+                s["status"] == "completed" and s["conclusion"] == "success" for s in seen), "codeql_steps")
+        return ids
+
+    result = verify_checks(gh, target, run, now, validate)
+    require(run_inventory(gh, target, workflow_id=CODEQL_ID) == runs, "codeql_changed")
+    return dict(workflow_id=CODEQL_ID, path=CODEQL_PATH, **result)
+
+
 def inspect(gh, target, paths, now):
     tree = merge_target(gh, target, paths)
     inventory = run_inventory(gh, target)
     run = latest(inventory, target)
     details = verify_checks(
         gh, target, run, now, lambda jobs: verify_jobs(jobs, target, run, paths))
+    analysis = codeql(gh, target, now)
     require(run_inventory(gh, target) == inventory, "run_changed")
     return dict(workflow_id=WORKFLOW_ID, path=PATH, event="pull_request", app_id=APP_ID, tree_sha=tree,
-                required=sorted(ci_changes.select_jobs(paths) | {"changes", "gate"}),
+                required=sorted((ci_changes.select_jobs(paths) - {"image"}) | {"changes", "gate", *PR_ONLY.values()}),
+                codeql=analysis,
                 run_head_sha=run["head_sha"], checkout_sha=target["merge_sha"], **details)
 
 
