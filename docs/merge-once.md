@@ -1,6 +1,6 @@
 # E-11　develop 向け単発マージ（停止中）
 
-#198 / #204 / #218。残存リスクは #232。今回の配備対象はライブラリとテストのみ。
+関連 #198 / #204 / #218。残存リスクは #232。今回の配備対象はライブラリとテストのみ。
 STOPPED=True、E-10 は従来どおり decision=HOLD、merge_authorized=false。
 起動 Workflow、資格情報、予約、再試行、Update branch は追加しない。
 
@@ -20,8 +20,8 @@ PUT と原子的に比較する機能はない。送信済みの要求は取り�
 
 | 対象 | 現在 → 提案 | 理由・復元 |
 | --- | --- | --- |
-| develop Ruleset 29414477 | active、bypass 空、Strict off → Require branches to be up to date before merging を on | 通常 PR も最新化と追加 CI が必要。停止・処理終了後に off に戻す |
-| 既存ルール | PR 必須、承認数 0、削除・force 禁止、PR Validation Gate (Actions 15368)、CodeQL errors / high_or_higher を維持 | 内部 Gate は通常 PR に課さない。設定欠落・bypass 不明は停止 |
+| develop Ruleset 29414477 | active、bypass 空を維持。Strict off → on | 通常 PR も最新化が必要。停止・処理終了後に off に戻す |
+| 既存ルール | PR 必須、承認 0、削除・force 禁止、PR Validation Gate (Actions 15368)、CodeQL errors / high_or_higher 維持 | 内部 Gate は通常 PR に課さない |
 | Auto-merge | off を維持 | 予約不要 |
 | 実行 | 起動なし → 信頼済み単一オペレーターから一度だけ。別レビューで STOPPED 解除 | 再停止は E11_TARGET 削除、実行中断、STOPPED 復元。並行起動禁止 |
 | リポジトリ変数 | 未確認 → E11_TARGET に PR番号:develop完全SHA:head完全SHA | 事前値を記録し不明なら開始しない。終了時削除。秘密や認証には使わない |
