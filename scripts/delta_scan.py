@@ -205,7 +205,7 @@ def main(root, output, bindings=None):
         else:
             context = dict(control_sha=base, workflow="PRValidation", diagnostic=True)
         save(output / "delta.json", dict(result, identity=identity, rules=context,
-                                         reports=reports, db=db, comparison_seconds=monotonic()-start,
+                                         reports=reports, bindings=bindings, db=db, comparison_seconds=monotonic()-start,
                                          status="unknown", authenticity="unverified", exceptions=digest(config)))
         return result["outcome"]
 

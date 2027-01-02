@@ -10,22 +10,18 @@ import stat
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from . import delta_scan as scan, merge_evidence as ev, trusted_ci as ci, vulnerability_delta as delta
+from . import integrated, delta_scan as scan, merge_evidence as ev, trusted_ci as ci, vulnerability_delta as delta
 from .dependabot_triage import require, sha, timestamp
 from .jev_evidence import digest, encode, open_signed, seal, unique
 
-WORKFLOW = ".github/workflows/VulnerabilityDelta.yml"
-WORKFLOW_ID = 451729444
-NORMAL = "devcontainer-security"
-NORMAL_JOB = "image / Build, scan and test the DevContainer"
+WORKFLOW = ci.PATH
+WORKFLOW_ID = ci.WORKFLOW_ID
 ROLE = "vulnerability-archive"
 LIMIT = 256 * 1024 * 1024
-JOBS = {f"delta-{side}-{cpu}": f"native ({cpu}, {side}) / Build, scan and test the DevContainer"
-        for cpu in delta.CPUS for side in scan.SIDES}
-JOBS["vulnerability-delta"] = "compare"
-FILES = {"sbom.json", "grype.json", "grype.sarif"} | {"evidence/" + name for name in (
-    "metadata.json", "source.json", "input.sha256", "native.json", "db.json", "db.sha256", "syft.txt",
-    "grype.txt", "table.txt", "syft.yaml", "grype.yaml", "warm.log", "inventory.json", "acquired.txt")}
+JOBS = {"delta-" + logical.replace("_", "-"): name for name, logical in ci.NATIVE.items()}
+JOBS["comparison"] = "compare"
+FILES = {"sbom.json"} | {"evidence/" + name for name in (
+    "metadata.json", "source.json", "input.sha256", "native.json", "syft.txt", "syft.yaml", "inventory.json")}
 OUTPUT = {"delta.json"} | {name + "/" + file for name in JOBS if name.startswith("delta-")
                            for file in ("sbom.json", "grype.json", "grype.sarif", "warnings.txt")}
 
@@ -49,25 +45,30 @@ def unpack(data, root, expected):
 
 
 def rules(config):
-    return dict(version=1, comparison=digest({p: scan.sha256(Path("scripts", p + ".py")) for p in
-                ("delta_scan", "vulnerability_delta", "native_reports", "native_image", "compare_native", "delta_evidence")}),
+    return dict(version=2, comparison=digest({p: scan.sha256(Path("scripts", p + ".py")) for p in
+                ("integrated", "delta_scan", "vulnerability_delta", "native_reports", "native_image", "compare_native", "delta_evidence")}),
                 exceptions=digest(config), exception_version=config["version"],
-                workflow=scan.sha256(Path(WORKFLOW)), validation=scan.sha256(Path(ci.PATH)),
-                build=scan.sha256(Path(".github/workflows/DockerImageScan.yml")))
+                workflow=scan.sha256(Path(WORKFLOW)), codeql=scan.sha256(Path(ci.CODEQL_PATH)),
+                build=scan.sha256(Path(".github/workflows/NativeInputs.yml")))
+
+
+def artifact_name(key, info):
+    suffix = f'{info["run_id"]}-{info["attempt"]}'
+    return f"comparison-{suffix}" if key == "comparison" else f"native-{suffix}-{key}"
+
+
+def producer(meta, info):
+    return next(job for key, job in JOBS.items() if artifact_name(key, info) == meta["name"])
 
 
 def inventory(gh, target, now):
-    runs = ci.run_inventory(gh, target, workflow_id=WORKFLOW_ID)
-    run = ci.newest_completed(runs)
-    require(run["path"] == WORKFLOW and run["workflow_id"] == WORKFLOW_ID and run["event"] == "pull_request"
-            and run["head_sha"] == target["head_sha"] and len(run["pull_requests"]) == 1, "workflow")
-    ci.check_subject(run, target)
+    run = ci.latest(ci.run_inventory(gh, target), target)
     rid, attempt = ci.positive(run["id"]), ci.positive(run["run_attempt"])
     start, end = timestamp(run["run_started_at"]), timestamp(run["updated_at"])
     require(now - timedelta(hours=24) < start <= end <= now, "run age")
     page = gh.get(f"actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100")
     jobs = {j["name"]: j for j in page["jobs"]}
-    require(set(jobs) == set(JOBS.values()) and len(jobs) == len(page["jobs"]) == page["total_count"]
+    require(set(jobs) >= set(JOBS.values()) and len(jobs) == len(page["jobs"]) == page["total_count"]
             and len({ci.positive(j["id"]) for j in jobs.values()}) == len(jobs), "jobs")
     info = dict(run_id=rid, attempt=attempt, run_number=run["run_number"], checkout_sha=target["merge_sha"],
                 started_at=run["run_started_at"], run_head_sha=target["head_sha"],
@@ -80,7 +81,7 @@ def inventory(gh, target, now):
         j = jobs[key]
         require(j["run_id"] == rid and j["run_attempt"] == attempt and j["head_sha"] == target["head_sha"]
                 and j["status"] == "completed" and j["conclusion"] == "success", "producer")
-        meta = ci.artifact_metadata(items["artifacts"], info, now, name=name)
+        meta = ci.artifact_metadata(items["artifacts"], info, now, name=artifact_name(name, info))
         require(start <= timestamp(j["started_at"]) <= timestamp(meta["created_at"]) <= timestamp(j["completed_at"]) <= end,
                 "producer window")
         archives[name] = meta
@@ -90,10 +91,9 @@ def inventory(gh, target, now):
 def binding(target, trees, config, info, meta):
     """Issuer supplies these fields from its private runner/upload channel."""
     name = meta["name"]
-    workflow = ci.WORKFLOW_ID if name == NORMAL else WORKFLOW_ID
-    return dict(target=target, trees=trees, rules=rules(config), workflow_id=workflow,
+    return dict(target=target, trees=trees, rules=rules(config), workflow_id=WORKFLOW_ID,
                 ref=f'refs/pull/{target["number"]}/merge', run_number=info["run_number"],
-                run_id=info["run_id"], attempt=info["attempt"], job_id=info["jobs"][NORMAL_JOB if name == NORMAL else JOBS[name]],
+                run_id=info["run_id"], attempt=info["attempt"], job_id=info["jobs"][producer(meta, info)],
                 merge_sha=target["merge_sha"], name=name, id=meta["id"], digest=meta["digest"])
 
 
@@ -109,14 +109,8 @@ def authenticate(raw, key, expected, meta, data, info, now):
     issued = timestamp(body.pop("issued_at"))
     require(timestamp(meta["created_at"]) <= issued <= now < timestamp(meta["expires_at"])
             and encode(body) == encode(expected), "receipt")
-    ci.match_archive(meta, body, data, info, job=NORMAL_JOB if meta["name"] == NORMAL else JOBS[meta["name"]])
+    ci.match_archive(meta, body, data, info, job=producer(meta, info))
     return dict(issuer=digest(key), issued_at=issued.isoformat(), receipt_sha256=hashlib.sha256(raw).hexdigest())
-
-
-def normal_archive(gh, info, now):
-    page = gh.get(f'actions/runs/{info["run_id"]}/artifacts?per_page=100')
-    require(ci.positive(page["total_count"]) == len(page["artifacts"]), "partial normal artifacts")
-    return ci.artifact_metadata(page["artifacts"], info, now)
 
 
 def checkout(target, info, tree, side):
@@ -128,13 +122,15 @@ def checkout(target, info, tree, side):
 
 
 def replay(root, target, trees, info, config, now, approval_key):
-    result = root / "vulnerability-delta"
+    result = root / "comparison"
     doc = json.loads((result / "delta.json").read_bytes(), object_pairs_hook=unique)
     source = scan.git_dockerfile(target["base_sha"])
-    require(encode(doc["identity"]) == encode(target) and doc["rules"] == rules(config)
+    context = dict(control_sha=target["base_sha"], workflow="PRValidation", diagnostic=True)
+    require(encode(doc["identity"]) == encode(target) and encode(doc["rules"]) == encode(context)
             and scan.DOCKERFILE.read_bytes() == source[1] and not scan.DOCKERFILE.is_symlink(), "evaluation context")
     reports, db = doc["reports"], doc["db"]
     scan.conditions(reports)
+    require(doc["bindings"].keys() == reports.keys(), "native bindings")
     status, distribution = db["status"], db["distribution"]
     require(status["valid"] is True and status["built"] == distribution["built"]
             and status["schemaVersion"] == distribution["schemaVersion"] and distribution["status"] == "active"
@@ -148,12 +144,15 @@ def replay(root, target, trees, info, config, now, approval_key):
             name = f"delta-{side}-{cpu}"
             report, folder, output = reports[name], root / name, result / name
             subject = checkout(target, info, trees[side], side)
-            conditions = scan.compare_native.read(folder, cpu, subject, source)[0]
-            native = json.loads((folder / "evidence/native.json").read_bytes())
+            conditions = integrated.validate(folder, cpu, subject, source, side, doc["bindings"][name])
+            native = integrated.load(folder / "evidence/native.json")
+            if side == "merge":
+                require(report["test_origin"] == native["test_origin"] == "control",
+                        "untrusted tests")
             metadata = json.loads((folder / "evidence/metadata.json").read_bytes())
             require(report["subject"] == subject and report["dockerfile"] == scan.docker_identity(source)
                     and report["hashes"] == metadata["hashes"]
-                    and report["settings"] == conditions[5:] and all(report[k] == native[k] for k in
+                    and report["settings"] == conditions and all(report[k] == native[k] for k in
                     ("image", "observed", "resolved")), "native report")
             hashes = {p.name: scan.sha256(p) for p in output.iterdir()}
             require(hashes == report["rescan"]["hashes"] and hashes["sbom.json"] == report["hashes"]["sbom.json"], "rescan")
@@ -182,29 +181,24 @@ def verify(gh, row, develop, download, receipts, key, approval_key=None, clock=e
     trees = dict(base=sha(gh.get(f"git/commits/{develop}")["tree"]["sha"]), merge=normal["tree_sha"])
     config = ev.policy.read_json(delta.CONFIG)
     info, archives = inventory(gh, target, start)
-    regular = normal_archive(gh, normal, start)
+    require(all(normal[k] == info[k] for k in ("run_id", "attempt", "run_number", "jobs", "checkout_sha")),
+            "mixed_ci")
+    require(set(receipts) == set(JOBS), "receipt inventory")
     proofs = {}
     with TemporaryDirectory() as temp:
         root = Path(temp)
-        for name, meta in {**archives, NORMAL: regular}.items():
-            producer = normal if name == NORMAL else info
+        for name, meta in archives.items():
             data = download(meta["id"], LIMIT)
-            expected = binding(target, trees, config, producer, meta)
-            proofs[name] = authenticate(receipts[name], key, expected, meta, data, producer, clock())
-            if name == NORMAL:
-                unpack(data, root / name, FILES - {"evidence/warm.log"})
-                subject = checkout(target, normal, trees["merge"], "merge")
-                scan.compare_native.read(root / name, "amd64", subject, scan.git_dockerfile(develop), benchmark=False)
-            else:
-                unpack(data, root / name, OUTPUT if name == "vulnerability-delta" else FILES)
+            expected = binding(target, trees, config, info, meta)
+            proofs[name] = authenticate(receipts[name], key, expected, meta, data, info, clock())
+            files = FILES | {"evidence/test-image"} if name.startswith("delta-merge-") else FILES
+            unpack(data, root / name, OUTPUT if name == "comparison" else files)
         doc = replay(root, target, trees, info, config, clock(), approval_key)
     require(inventory(gh, target, clock()) == (info, archives) and ci.inspect(gh, target, paths, clock()) == normal
-            and normal_archive(gh, normal, clock()) == regular
             and ev.current(gh, row, develop) == target["merge_sha"], "changed")
-    normal["artifact"] = regular
     verified = clock()
-    expiry = min(start + timedelta(seconds=600), timestamp(regular["expires_at"]), timestamp(doc["db"]["status"]["built"]) + timedelta(hours=48),
-                 *(timestamp(r["started_at"]) + timedelta(hours=24) for r in (info, normal)),
+    expiry = min(start + timedelta(seconds=600), timestamp(doc["db"]["status"]["built"]) + timedelta(hours=48),
+                 *(timestamp(r["started_at"]) + timedelta(hours=24) for r in (info, normal["codeql"])),
                  *(timestamp(a["expires_at"]) for a in archives.values()),
                  *(timestamp(item["body"]["expires_at"]) for item in config["exceptions"]))
     record = dict(target, kind="vulnerability_delta", status="unknown", acquisition="collected", structure="valid",
