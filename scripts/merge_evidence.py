@@ -19,7 +19,7 @@ def subject(row, develop, merge):
                 number=ci.positive(row["number"]), head_sha=sha(pr["head"]["sha"]),
                 base_sha=sha(pr["base"]["sha"]), develop_sha=sha(develop), merge_sha=merge,
                 policy_version=rules["policy_version"], policy_schema_version=rules["schema_version"],
-                policy_sha256=policy.POLICY_V1, expected_code_sha=develop, trusted_code_sha=None)
+                policy_sha256=policy.POLICY_V2, expected_code_sha=develop, trusted_code_sha=None)
 
 
 def validate_record(record, expected, kind, now):

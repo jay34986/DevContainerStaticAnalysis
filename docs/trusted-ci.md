@@ -20,8 +20,8 @@ GH_TOKEN または GITHUB_TOKEN は省略可能。匿名では制限が厳しい
 v1 への追加項目は repository_id、policy_schema_version、policy_sha256、expected_code_sha、trusted_code_sha。
 候補のルートにポリシーとコード識別情報、各候補の gates に共通レコードを置く。
 旧出力は監査専用とし、欠けた識別情報を補完せず再取得する。
-policy_version は文字列 1、schema は整数 1。正規化は json.dumps の sort_keys=True、allow_nan=False、UTF-8。
-固定値は `4c727465a74cc83adc81bd3b3417e2c7a21c0b48d31ab00f1627cf297dcf3692`。
+policy_version は文字列 2、policy_schema_version は整数 2。正規化は json.dumps の sort_keys=True、allow_nan=False、UTF-8。
+固定値は `2552071cea8098dd7653cc5725d02cc842322b1c222d2d1d90edef88e03268e4`。
 設定単独の書き換えを検出する。期待する判定コードは取得した develop、検証対象は別の merge_sha。
 
 対象候補について scripts、config、.github のファイル一覧、モード、Git blob とロード元パスを照合する。
@@ -100,13 +100,16 @@ API は原子的スナップショットではないため、観測間だけの�
    run を再取得し変化を拒否する。各 job の check_run_url から ID のみを抽出し固定 API に問い合わせる。
    [Check](https://docs.github.com/en/rest/checks/runs) と [Suite](https://docs.github.com/en/rest/checks/suites)
    の ID、GitHub Actions App（期待値 15368 と slug）、対象、状態と結論を照合する。
-4. ci_changes.select_jobs が unit、image、dockerfile を要求する場合に限定し、changes と gate も必須とする。
+4. npm・pip は unit、image、dockerfile、Workflow 更新は ci_changes.select_jobs の全種類を要求する。
+   changes と gate は共通で必須。Workflow は Actionlint と Ghalint の両方、Shellcheck、MarkdownLint、
+   Yamllint も必須。base・head の固定 tree から内容を取得し blob SHA を照合して上流タグを再取得する。
+   候補の分類結果を入力せず、共通分類器と v2 の条件を再適用する。
    PR では image の代わりに base/merge 各 amd64 と arm64 の Native image と compare を必須とする。
    CodeQL Advanced（455030162、.github/workflows/CodeQL.yml）も同じ対象で独立に最新 run を選び、
    actions と python の両方について attempt、Job、ステップ、Check、Suite を照合する。
    必須ジョブの workflow 内の全明示ステップを順序付きで照合する。README の生成・lint、pytest、
    ビルド、Syft、Grype、実コンテナテストを含む。[既存の main 向け --check](pr-validation.md) を維持する。
-   不要ジョブは skipped 限定。actions は呼出元の skip または両子ジョブの skip を要求する。
+   不要ジョブは skipped 限定。actions が不要の場合は呼出元の skip または両子ジョブの skip を要求する。
    develop 専用 SARIF 公開も skip 必須。未観測の表示名、必須の neutral、欠落、未知状態は保留する。
 5. 取得開始から600秒以内でも開始から24時間を経た CI は保留する。日次で変わり得る外部入力への暫定上限。
    updated_at は更新時刻として記録し、完了の観測には最終成功ジョブの completed_at を別記する。

@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "policy_version": "1",
+  "schema_version": 2,
+  "policy_version": "2",
   "repository": "jay34986/DevContainerStaticAnalysis",
   "base_branch": "develop",
   "author": "dependabot[bot]",
@@ -17,6 +17,7 @@
     }
   },
   "updates": ["patch"],
+  "workflow_updates": ["patch", "minor", "major"],
   "minimum_major": 1,
   "multiple": "all",
   "protected": [

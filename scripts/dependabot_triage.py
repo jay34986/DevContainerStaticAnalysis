@@ -424,8 +424,8 @@ def share_action_versions(updates: list) -> None:
         dep["version_source"] = "verified_pr_pair"
 
 
-def analyze(row: dict, develop: str | None, tags: dict, policy: dict, global_errors: list) -> dict:
-    pr = row["pr"]
+def analyze_files(row: dict, tags: dict, policy: dict, global_errors: list) -> tuple:
+    """Classify fixed contents without assuming PR identity or mergeability."""
     reasons, errors = set(), row["errors"] + global_errors
     extra, updates = False, []
     for file in sorted(row["files"], key=lambda item: item["filename"]):
@@ -479,6 +479,12 @@ def analyze(row: dict, develop: str | None, tags: dict, policy: dict, global_err
                 errors_for_tag = tags.get(f"{'/'.join(dep['name'].split('/')[:2])}@{ref['version_comment']}", {})
                 if "error" in errors_for_tag:
                     errors.append(f"Action release metadata {dep['name']}: {errors_for_tag['error']}")
+    return updates, extra, reasons, errors
+
+
+def analyze(row: dict, develop: str | None, tags: dict, policy: dict, global_errors: list) -> dict:
+    pr = row["pr"]
+    updates, extra, reasons, errors = analyze_files(row, tags, policy, global_errors)
     if pr["draft"]:
         reasons.add("Draft PR")
     mergeability, merge_reasons = merge_assessment(pr, develop)

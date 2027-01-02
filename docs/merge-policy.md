@@ -29,7 +29,7 @@ develop を照合する。開始から評価まで最大 600 秒とし、終了�
 fixture（テスト）、untrusted（外部提供）の説明用。取得元の自己申告や内部整合性から真正性を推定しない。
 終了時刻のない従来形式も再生可能だが、常に鮮度未確認。評価時刻の指定は再生に限る。
 
-## ポリシー v1
+## ポリシー v2
 
 [設定](../config/merge-policy.json) はキー順を正規化した JSON の SHA-256 を判定コードに固定する。
 欠落、型変更、重複項目、ゲート削除を含む設定変更は拒否する。改訂時はバージョン、固定値、
@@ -40,12 +40,19 @@ fixture（テスト）、untrusted（外部提供）の説明用。取得元の�
 - npm は `.devcontainer/package.json` の dependencies 内の secretlint、
   @secretlint/secretlint-rule-preset-recommend、markdownlint-cli2 に限る。
   pip は `.devcontainer/requirements.txt` の development-tool の cfn-lint、yamllint に限る。
-- 変更は既存ファイルの固定版の置換のみ。Jev の precheck に加え、置換後の全文を照合する。
+- npm・pip の変更は既存ファイルの固定版の置換のみ。Jev の precheck に加え、置換後の全文を照合する。
   整形だけの差分も除外する。全件が数値三要素、major が 1 以上、major/minor 不変、patch 増加で、
   develop の版が更新元と一致すること。0.x の markdownlint-cli2、範囲、プレリリース、追加・削除は除外する。
-- GitHub Actions、Dependabot 設定、CI・判定・生成スクリプト、テスト・pytest プラグイン、
+- Workflow 専用の経路では全変更が既存の `.github/workflows/*.yml` または `*.yaml` に限られる。
+  共通分類器 workflow_versions_only で同一 Action の固定 SHA と上流タグの対応を検証し、
+  1.x 以上の安定版の patch・minor・major 更新を候補とする。コメントなしの組は同じ PR 内の
+  同じ Action・同じ新旧 SHA の検証済みペアが必要。複数ファイル・複数 Action も全件検査する。
+  追加・削除・改名、実行順や設定の変更、他の種類の更新との混在は除外する。
+  triage の従来の人間確認表示は維持し、候補理由には v2 の検査結果を使う。
+  Workflow の Jev 入力と approval receipt は PR-D の担当であり、承認未成立なら HOLD を維持する。
+- 上記以外の .github 配下、Dependabot 設定、CI・判定・生成スクリプト、テスト・pytest プラグイン、
   Linter 等の config、README 全体、Dockerfile、devcontainer.json、bootstrap、ロックファイルを保護する。
-  列挙外も許可 manifest 以外はすべて除外する。npm 本体も対象外。
+  列挙外も除外する。npm 本体も対象外。
 - 部分適用、適用済み、新版あり、状態不明、重複、後継、部分重複は人間が確認する。
   一方向の関係も両 PR を止める。自動クローズしない。
   SecretLint グループも全変更が条件を満たす必要があり、同一版でも互換性は未確認。

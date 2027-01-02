@@ -15,8 +15,8 @@ else:
     import dependabot_triage as triage
 
 CONFIG = triage.ROOT / "config"
-# Bind v1 to one reviewed semantic document, including all mandatory gates.
-POLICY_V1 = "4c727465a74cc83adc81bd3b3417e2c7a21c0b48d31ab00f1627cf297dcf3692"
+# Bind v2 to one reviewed semantic document, including all mandatory gates.
+POLICY_V2 = "2552071cea8098dd7653cc5725d02cc842322b1c222d2d1d90edef88e03268e4"
 
 
 def read_json(path):
@@ -29,7 +29,7 @@ def read_json(path):
 def policy():
     data = read_json(CONFIG / "merge-policy.json")
     canonical = json.dumps(data, sort_keys=True, allow_nan=False).encode()
-    triage.require(hashlib.sha256(canonical).hexdigest() == POLICY_V1, "Unsupported policy")
+    triage.require(hashlib.sha256(canonical).hexdigest() == POLICY_V2, "Unsupported policy")
     return data
 
 
@@ -64,15 +64,32 @@ def versions_only(texts, deps):
     return bool(deps) and expected == texts["head"]
 
 
+def workflow_paths(paths):
+    return bool(paths) and all(re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path) for path in paths)
+
+
+def workflow_allowed(row, rules):
+    return (triage.workflow_versions_only(row)
+            and all(d["update_type"] in rules["workflow_updates"] and d["zero_major"] is False
+                    and not d["uncertainty"] and not d["relations"] and d["develop"] == d["before"]
+                    and d["application"] == "unapplied" for d in row["dependencies"]))
+
+
 def checks_for(row, raw, rules, develop):
     pr, deps = row["pr"], row["dependencies"]
     base, head = pr["base"]["sha"], pr["head"]["sha"]
     files = row["files"]
     paths = {f["filename"] for f in files}
-    files_ok = (bool(paths) and paths <= rules["manifests"].keys()
-                and not any(fnmatchcase(path, pattern) for path in paths for pattern in rules["protected"])
-                and all(f["status"] == "modified" and not f.get("previous_filename") for f in files))
-    deps_ok = bool(deps) and all(allowed(d, rules) for d in deps)
+    workflow = workflow_paths(paths)
+    manifests = (bool(paths) and paths <= rules["manifests"].keys()
+                 and not any(fnmatchcase(path, pattern) for path in paths for pattern in rules["protected"]))
+    files_ok = (workflow or manifests) and all(
+        f["status"] == "modified" and not f.get("previous_filename") for f in files)
+    deps_ok = workflow_allowed(row, rules) if workflow else bool(deps) and all(allowed(d, rules) for d in deps)
+    # Legacy triage flags Actions for human review even for verified upgrades.
+    triage_ok = (row["risk"] == row["next_step"] == "further_evaluation" and row["risk_reasons"] == [])
+    if workflow:
+        triage_ok = deps_ok and row["complete"] is True and row["risk"] == row["next_step"] == "human_review"
     return {
         "scope": pr["author"] == rules["author"] and pr["state"] == "open" and pr["draft"] is False
                  and pr["base"]["ref"] == rules["base_branch"]
@@ -85,12 +102,12 @@ def checks_for(row, raw, rules, develop):
                      and row["mergeability"] == triage.merge_assessment(pr, develop)[0],
         "files": files_ok and files == raw["files"] and row["other_changes"] is False,
         "dependencies": deps_ok and {d["file"] for d in deps} == paths,
-        "versions_only": files_ok and deps_ok and row["complete"] is True and all(
-            versions_only(raw["texts"][path], [d for d in deps if d["file"] == path]) for path in paths),
+        "versions_only": files_ok and deps_ok and row["complete"] is True and (workflow or all(
+            versions_only(raw["texts"][path], [d for d in deps if d["file"] == path]) for path in paths)),
         "unapplied": row["application"] == "unapplied" and bool(deps)
                      and all(d["application"] == "unapplied" for d in deps),
         "independent": row["relationship"] == "none" and row["related_prs"] == [],
-        "triage": row["risk"] == row["next_step"] == "further_evaluation" and row["risk_reasons"] == [],
+        "triage": triage_ok,
         "complete": row["complete"] is True and row["uncertainty"] == [] and raw["errors"] == [],
     }
 
@@ -115,7 +132,7 @@ def _evaluate(snapshot, now, origin):
     current = live and meta["source"] == "github_rest" and fresh
     result = {
         "schema_version": 1, "mode": "dry_run", "policy_version": rules["policy_version"],
-        "policy_schema_version": rules["schema_version"], "policy_sha256": POLICY_V1,
+        "policy_schema_version": rules["schema_version"], "policy_sha256": POLICY_V2,
         "trusted_code_sha": None, "expected_code_sha": report["develop_sha"],
         "repository": report["repository"], "base_branch": report["base_branch"], "develop_sha": report["develop_sha"],
         "origin": origin, "acquisition": {**meta, "replayed": not live}, "evaluated_at": now.isoformat(),
@@ -146,11 +163,14 @@ def _evaluate(snapshot, now, origin):
         candidate = status == "candidate"
         gates = {name: {"status": "not_implemented"} for name in rules["required_gates"]}
         gates["candidate_policy"] = {"status": "pass" if candidate else "unknown" if status == "revalidate" else "fail"}
+        reasons = [name for name, ok in checks.items() if not ok]
+        if not (checks["triage"] and workflow_paths({f["filename"] for f in row["files"]})):
+            reasons.extend(row["risk_reasons"])
         result["prs"].append({
             "number": number, "candidate_status": status, "policy_match": matches, "checks": checks,
             "next_step": "await_required_evidence" if candidate else status,
             "merge_authorized": False, "gates": gates, "triage": row,
-            "reasons": [name for name, ok in checks.items() if not ok] + row["risk_reasons"],
+            "reasons": reasons,
         })
     return result
 

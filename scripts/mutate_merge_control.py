@@ -9,6 +9,13 @@ from tempfile import TemporaryDirectory
 
 CONTROL = "merge_control"
 CASES = [
+    ("merge_policy", 'd["zero_major"] is False', 'True', "merge_policy:workflow_candidate[0.9.0-1.0.0-False]"),
+    ("trusted_ci", 'verify_workflows(gh, base, head, paths, trees)\n    return commit', 'pass\n    return commit',
+     "merge_evidence:workflow_blobs"),
+    ("trusted_ci", 'logical in (plan - {"image"})', 'logical in (plan - {"image", "yaml"})',
+     "merge_evidence:workflow_jobs"),
+    ("merge_evidence", 'for key, value in expected.items():',
+     'for key, value in expected.items():\n        if key.startswith("policy_"): continue', "merge_evidence:old_policy"),
     (CONTROL, "set(observations) == GATES", "True", "gate[missing-approval]"),
     (CONTROL, "for kind, item in observations.items():",
      'for kind, item in list(observations.items()):\n        if item == "unknown":\n'

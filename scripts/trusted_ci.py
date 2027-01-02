@@ -37,7 +37,7 @@ def skipped_names(jobs, names):
     return {key if key in jobs else name: key for name, key in names.items()}
 
 
-# Only the manifest-only plan is supported. A skipped reusable workflow
+# A skipped reusable workflow
 # can be represented by the caller job instead of its children.
 OPTIONAL = {
     "actions": {"actions / Actionlint", "actions / Ghalint"},
@@ -79,7 +79,7 @@ def local_files(base):
 
 
 def verify_trees(base, head, merge, paths):
-    require(paths and paths <= merge_policy.policy()["manifests"].keys(), "scope")
+    require(paths and (paths <= merge_policy.policy()["manifests"].keys() or merge_policy.workflow_paths(paths)), "scope")
     require(head == merge, "merge_tree")
     for path in base.keys() | head.keys():
         old, new = base.get(path), head.get(path)
@@ -93,6 +93,23 @@ def verify_trees(base, head, merge, paths):
                     and any(p.startswith(path + "/") for p in paths), "protected_change")
 
 
+def verify_workflows(gh, base, head, paths, trees):
+    """Rebuild classifier input from hash-checked blobs, never from PR labels."""
+    texts, tags, files = {}, {}, []
+    for path in sorted(paths):
+        old = t.fixed_manifest(gh, path, base, trees)
+        new = t.fixed_manifest(gh, path, head, trees)
+        require(old is not None and new is not None, "workflow_blob")
+        texts[path] = dict(origin=old, develop=old, head=new)
+        t.action_tags(gh, texts[path], tags)
+        files.append(dict(filename=path, status="modified", previous_filename=None))
+    raw = dict(files=files, texts=texts, errors=[])
+    settings = merge_policy.read_json(merge_policy.CONFIG / "jev-review.json")
+    deps, extra, _, errors = t.analyze_files(raw, tags, settings, [])
+    row = dict(files=files, dependencies=deps, other_changes=extra, complete=not errors)
+    require(merge_policy.workflow_allowed(row, merge_policy.policy()), "workflow_versions")
+
+
 def merge_target(gh, target, paths):
     base, head, merge = (target[k + "_sha"] for k in ("base", "head", "merge"))
     commit = gh.get(f"git/commits/{merge}")
@@ -102,6 +119,8 @@ def merge_target(gh, target, paths):
     verify_trees(original, proposed, tested, paths)
     require(sha(commit["tree"]["sha"]) == gh.get(f"git/commits/{head}")["tree"]["sha"], "tree_sha")
     local_files(original)
+    if merge_policy.workflow_paths(paths):
+        verify_workflows(gh, base, head, paths, trees)
     return commit["tree"]["sha"]
 
 
@@ -178,7 +197,8 @@ def steps_for(logical, merge, *, push_job=None):
 
 def verify_jobs(jobs, target, run, paths):
     plan = ci_changes.select_jobs(paths)
-    require(plan == {"unit", "image", "dockerfile"}, "unsupported_plan")
+    require(plan == {"unit", "image", "dockerfile"} or (merge_policy.workflow_paths(paths) and plan == ci_changes.JOBS),
+            "unsupported_plan")
     by_name = {job["name"]: job for job in jobs}
     require(len(by_name) == len(jobs), "duplicate_job")
     expected = {**JOBS, **PR_ONLY}
@@ -186,7 +206,7 @@ def verify_jobs(jobs, target, run, paths):
         del expected[name]
     expected.update(skipped_names(by_name, PUSH_IMAGES))
     for logical, children in OPTIONAL.items():
-        for name in ({logical} if logical in by_name else children):
+        for name in ({logical} if logical not in plan and logical in by_name else children):
             expected[name] = logical
     require(expected.keys() == by_name.keys(), "job_inventory")
     ids = {}
@@ -198,7 +218,7 @@ def verify_jobs(jobs, target, run, paths):
         require(positive(job["run_id"]) == run["id"] and positive(job["run_attempt"]) == run["run_attempt"]
                 and job["head_sha"] == target["head_sha"], "job_binding")
         if required:
-            wanted = steps_for(logical, target["merge_sha"])
+            wanted = steps_for(logical, target["merge_sha"], push_job=name if logical == "actions" else None)
             seen = [s for s in job["steps"] if s["name"] in wanted]
             require([s["name"] for s in seen] == wanted and all(
                 s["status"] == "completed" and s["conclusion"] == "success" for s in seen), "steps")
