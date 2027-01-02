@@ -1,6 +1,6 @@
 # E-9 方針と E-10 読み取り専用 Gate
 
-#198、#204、#218 のテスト中心の案 B を採用する。通常マージは停止中。
+関連 Issue #198、#204、#218 のテスト中心の案 B を採用する。通常マージは停止中。
 依存更新の滞留を減らし、運用で発見した問題は Issue、修正、回帰テストで追跡する。
 
 ## 実行条件
@@ -35,14 +35,14 @@ push 専用の変更は同じ Action と同じ更新先 SHA が PR 側でも実�
 同一 DB、48 時間未満、CPU 別に SBOM、Grype と SARIF を再照合する。
 新規・悪化 Critical／High は件数や解消と相殺しない。解消と不変 High は従来どおり記録する。
 Unknown、修正状態 unknown、曖昧な対応は HOLD。Medium 以下の扱いは維持する。
-#232 で actionlint 等と OS 側 npm を継続管理し、公式修正版を通常 CI で評価する。
+Issue #232 で actionlint 等と OS 側 npm を継続管理し、公式修正版を通常 CI で評価する。
 独自ビルド、パッチ、再配布、機能削除、個別例外の反復はしない。E-10 は例外設定が空の場合のみ評価する。
 
 候補 v2 は固定。比較 JSON の delta_policy=3 を再計算結果と照合する。
 final-gate/read-only/v1 の digest は契約名、develop SHA、候補 digest、比較ルールを束縛する。
 旧証拠、診断の unknown、署名の有無、ZIP digest、Job 成功のいずれも単独では許可にならない。
 
-#246 Run 53265658035 attempt 1 の base 18451708540／18451934999、merge 18453250271／18451644363
+PR #246 Run 53265658035 attempt 1 の base 18451708540／18451934999、merge 18453250271／18451644363
 （amd64／arm64）、comparison 18452349916 を取得。GitHub digest と内部ハッシュを照合し、
 旧版で当時の時刻を用いて replay した比較行を v3 で再集計した。両 CPU 合計で不変 Critical 10、
 High 412、Medium 238、Low 42。review から clear に変化した。旧契約のため PR は HOLD のまま。
