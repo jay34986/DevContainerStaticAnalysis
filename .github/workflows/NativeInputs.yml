@@ -51,7 +51,10 @@ jobs:
           python3 -I -c 'import runpy; runpy.run_path("control/scripts/native_image.py")["test_merge"]'
       - name: Verify and install merge test dependencies
         if: inputs.side == 'merge'
-        run: python3 -I control/scripts/verify_test_requirements.py native-target "$CONTROL_SHA"
+        run: |
+          python3 -I control/scripts/verify_test_requirements.py native-target "$CONTROL_SHA"
+          # The read-only /deps mount is consumed without CAP_DAC_OVERRIDE.
+          chmod 0755 "$RUNNER_TEMP/test-deps"
       - name: Checkout source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
