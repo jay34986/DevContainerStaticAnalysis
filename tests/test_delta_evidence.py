@@ -261,7 +261,7 @@ def test_inputs_dockerfile(tmp_path, monkeypatch, case):
         scan.inputs(tmp_path)
 
 
-@pytest.mark.parametrize("case", ["empty", "valid", "expired", "tampered", "missing_key", "wrong_target", "resolved"])
+@pytest.mark.parametrize("case", ["github", "empty", "valid", "expired", "tampered", "missing_key", "wrong_target", "resolved"])
 def test_integrated_receipts(tmp_path, monkeypatch, api, case):
     """Exercise the protected adapter with a synthetic API and reduced #211 archives."""
     import shutil
@@ -286,7 +286,7 @@ def test_integrated_receipts(tmp_path, monkeypatch, api, case):
     db = dict(status=status, expanded="a"*64, distribution=dict(status="active", built=status["built"],
               schemaVersion=status["schemaVersion"], checksum="sha256:"+"b"*64))
     approval_key = None
-    if case != "empty":
+    if case not in ("github", "empty"):
         grype["matches"][0]["vulnerability"]["severity"] = "Critical"
         signer = tmp_path / "owner"
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", signer], check=True)
@@ -327,12 +327,13 @@ def test_integrated_receipts(tmp_path, monkeypatch, api, case):
     monkeypatch.setattr(scan, "now", lambda: NOW)
     scan.main(root, result, bindings)
     doc = json.loads((result / "delta.json").read_bytes())
-    assert doc["outcome"] == ("clear" if case in ("resolved", "empty") else "review")
+    assert doc["outcome"] == "clear" and doc["delta_policy"] == 3
     assert doc["candidates"] == [e.digest(item) for item in config["exceptions"]]
     assert all(r["exception"] is None and r["original"] == r["action"] for r in doc["findings"])
-    key = tmp_path / "key"
-    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
-    public = " ".join(key.with_suffix(".pub").read_text().split()[:2])
+    if case != "github":
+        key = tmp_path / "key"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
+        public = " ".join(key.with_suffix(".pub").read_text().split()[:2])
     receipts, payloads = {}, {}
     monkeypatch.setattr(e.ev, "current", lambda *args: fixtures.MERGE)
     monkeypatch.setattr(e.ci, "inspect", lambda *args: deepcopy(normal))
@@ -343,7 +344,8 @@ def test_integrated_receipts(tmp_path, monkeypatch, api, case):
         return e.verify(gh, row, fixtures.BASE, lambda i, limit: payloads[i], receipts, public, approval_key, clock=lambda: NOW)
 
     variants = [("ok", doc), ("decision", dict(doc, outcome="clear" if doc["outcome"] == "review" else "review"))]
-    if case == "empty":
+    if case in ("github", "empty"):
+        variants.append(("decision", dict(doc, delta_policy=2)))
         other_db = deepcopy(doc)
         other_db["db"]["status"]["path"] = "/different"
         variants.extend([("decision", dict(doc, authenticity="verified")),
@@ -361,8 +363,21 @@ def test_integrated_receipts(tmp_path, monkeypatch, api, case):
             data = payloads[meta["id"]] = buffer.getvalue()
             meta["digest"] = "sha256:" + hashlib.sha256(data).hexdigest()
             next(item for item in pages[2]["artifacts"] if item["name"] == meta["name"])["digest"] = meta["digest"]
-            observation = e.binding(target, trees, config, info, meta)
-            receipts[name] = e.issue(observation, data, key, NOW)
+            if case != "github":
+                observation = e.binding(target, trees, config, info, meta)
+                receipts[name] = e.issue(observation, data, key, NOW)
+        if case == "github":
+            from scripts import final_gate
+            normal["codeql"].update(run_id=124, attempt=1)
+            row["triage"]["dependencies"] = []
+            inventory = dict(prs=[row], develop_sha=fixtures.BASE, acquisition=dict(started_at=TIME))
+            monkeypatch.setattr(e.ev.policy, "collect_inventory", lambda gh: (inventory, []))
+            result_gate = final_gate.evaluate(gh, 1, lambda i, limit: payloads[i], lambda: NOW)
+            assert result_gate["evaluation"] == ("PASS" if expected == "ok" else "HOLD"), result_gate
+            assert result_gate["merge_authorized"] is False
+            bad = final_gate.evaluate(gh, 1, lambda i, limit: payloads[i] + b"x", lambda: NOW)
+            assert bad["gates"]["trusted_ci"] == "hold:archive digest"
+            continue
         if expected == "ok":
             errors = {"expired": "exception scope/time", "tampered": "signature",
                       "missing_key": "approval key", "wrong_target": "target"}
@@ -384,7 +399,7 @@ def test_integrated_receipts(tmp_path, monkeypatch, api, case):
                 assert (before["base"], before["merge"]) == (after["base"], after["merge"])
                 assert bool(after["exception"]) == (case == "valid")
                 if case == "valid":
-                    assert after["original"] == "review" and after["action"] == "record"
+                    assert after["original"] == "record" and after["action"] == "record"
             assert record["status"] == "unknown" and record["merge_authorized"] is False
             assert len(record["details"]["archive_observation"]["signatures"]) == 5
         else:
@@ -409,6 +424,7 @@ def test_real_redirect_handler(monkeypatch):
         response.info = lambda: response.headers
         return response
 
+    monkeypatch.setattr(request, "getproxies", lambda: {})
     monkeypatch.setattr(request.HTTPSHandler, "https_open", send)
     assert e.transport("fixture")(1, 10) == b"archive"
     assert calls == [("api.github.com", "Bearer fixture"), ("example.blob.core.windows.net", None)]

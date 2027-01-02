@@ -153,10 +153,26 @@ STAGE2B = [
 ]
 
 
+E10 = [
+    ("vulnerability_delta", 'and change["base"] != row', '', "vulnerability_delta:e9"),
+    ("vulnerability_delta", 'if level == "Critical" and change["base"] != row:', 'if False:', "vulnerability_delta:e9"),
+    ("final_gate", 'required == executed', 'True', "final_gate:gate[push_only]"),
+    ("final_gate", 'report["outcome"] != "clear"', 'False', "final_gate:gate[deny]"),
+    ("final_gate", 'and row in latest["prs"]', '', "final_gate:gate[latest]"),
+    ("final_gate", '== normal', '!= None', "final_gate:gate[ci]"),
+    ("final_gate", '== record["merge_sha"]', '!= None', "final_gate:gate[merge]"),
+    ("final_gate", 'merge_authorized=False', 'merge_authorized=True', "final_gate:gate[ok]"),
+    ("delta_evidence", 'meta["digest"] == "sha256:" + hashlib.sha256(data).hexdigest()', 'True',
+     "delta_evidence:integrated_receipts[github]"),
+]
+
+
 def main():
     cases = STAGE1 if sys.argv[1:] == ["--stage1"] else CASES
     if sys.argv[1:] == ["--stage2b"]:
         cases = STAGE2B
+    if sys.argv[1:] == ["--e10"]:
+        cases = E10
     missed = []
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
