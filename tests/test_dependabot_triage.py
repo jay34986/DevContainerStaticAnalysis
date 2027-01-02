@@ -760,3 +760,80 @@ def test_cli_api_boundary(case, tmp_path, monkeypatch, capsys):
     else:
         assert code == 2 and not report["complete"] and not report["prs"]
         assert not target.exists()
+
+
+def classify_actions(*pairs, tags=None):
+    row = evidence(1, ACTION, *pairs[0], pairs[0][0], changed_files=len(pairs))
+    for index, (old, new) in enumerate(pairs[1:]):
+        path = f".github/workflows/other{index}.yaml"
+        row["files"].append(file(path))
+        row["texts"][path] = dict(origin=old, head=new, develop=old)
+    return report(row, tags=tags)["prs"][0]
+
+
+@pytest.mark.parametrize("version,kind,ok", [
+    ("1.0.1", "patch", True), ("1.1.0", "minor", True), ("2.0.0", "major", True),
+    ("0.9.0", "downgrade", False), ("2.0.0-rc.1", "prerelease", False),
+])
+def test_workflow_pairs(version, kind, ok):
+    tags = {"example/linter@v1.0.0": {"sha": ORIGIN}, f"example/linter@v{version}": {"sha": HEAD}}
+    pair = workflow(ORIGIN), workflow(HEAD, version="v" + version)
+    bare = tuple(x.split("  #")[0] + "\n" for x in pair)
+    row = classify_actions(bare, pair, tags=tags)
+    assert triage.workflow_versions_only(row) is ok
+    assert [d["update_type"] for d in row["dependencies"]] == [kind, kind]
+    assert row["risk"] == "human_review"
+    tags["example/linter@v3.0.0"] = {"sha": HEAD}
+    conflict = (pair[0], workflow(HEAD, version="v3.0.0"))
+    assert not triage.workflow_versions_only(classify_actions(bare, pair, conflict, tags=tags))
+    for invalid in ({"sha": DEVELOP}, {"error": "unavailable"}):
+        tags[f"example/linter@v{version}"] = invalid
+        assert not triage.workflow_versions_only(classify_actions(bare, pair, tags=tags))
+    assert not triage.workflow_versions_only(classify_actions(bare))
+
+
+def test_order_and_scope():
+    tags = {f"owner/{a}@v0.1.{i}": {"sha": sha} for a in "ab" for i, sha in enumerate((ORIGIN, HEAD))}
+    def steps(pin, version, names):
+        return "jobs:\n  lint:\n    steps:\n" + "".join(
+            f"      - uses: owner/{a}/path@{pin}  # v0.1.{version}\n" for a in names)
+    old, new = steps(ORIGIN, 0, "ab"), steps(HEAD, 1, "ab")
+    row = classify_actions((old, new), tags=tags)
+    assert triage.workflow_versions_only(row) and all(d["zero_major"] for d in row["dependencies"])
+    assert row["risk"] == "human_review"
+    for changed in [steps(HEAD, 1, names) for names in ("ba", "a", "abc")] + [
+        new.replace("/path", "/other"), new.replace("  #", " #"), new.replace("# v", "#  v"),
+        new + "# changed\n", new + "\n", new.replace("owner/", "other/"),
+        *(new + f"        {key}: changed\n" for key in ("permissions", "run", "if", "needs", "env", "with")),
+    ]:
+        assert not triage.workflow_versions_only(classify_actions((old, changed), tags=tags))
+    for suffix in ("        with: {a: 1, a: 2}", "        env: &x {a: 1}", "        env: !!str value"):
+        with pytest.raises(jev.ReviewError):
+            manifest.workflow(new + suffix)
+
+
+@pytest.mark.parametrize("status", ["added", "removed", "renamed"])
+def test_workflow_file_operations(status):
+    old, new = workflow(ORIGIN), workflow(HEAD, version="v1.0.1")
+    raw = evidence(1, ACTION, old, new, old)
+    raw["files"][0]["status"] = status
+    if status == "renamed":
+        raw["files"][0]["previous_filename"] = ".github/workflows/old.yml"
+        raw["texts"] = {}
+    else:
+        raw["texts"][ACTION]["origin" if status == "added" else "head"] = None
+    assert not triage.workflow_versions_only(report(raw)["prs"][0])
+
+
+def test_unverified_pair_scope():
+    pair = workflow(ORIGIN), workflow(HEAD, version="v1.0.1")
+    tags = {"example/linter@v1.0.0": {"sha": ORIGIN}, "example/linter@v1.0.1": {"sha": HEAD}}
+    bare = tuple(x.split("  #")[0] + "\n" for x in pair)
+    for other in (tuple(x.replace("linter@", "linter/sub@") for x in bare),
+                  (bare[0].replace(ORIGIN, DEVELOP), bare[1]),
+                  (bare[0], bare[1].replace(HEAD, DEVELOP)),
+                  (pair[0], pair[1].replace("1.0.1", "1.0.0"))):
+        assert not triage.workflow_versions_only(classify_actions(pair, other, tags=tags))
+    raw = evidence(1, ACTION, *pair, pair[0])
+    raw["errors"] = ["incomplete comparison"]
+    assert not triage.workflow_versions_only(report(raw, tags=tags)["prs"][0])
