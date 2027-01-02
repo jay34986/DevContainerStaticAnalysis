@@ -69,6 +69,9 @@ RUN BUILDARCH=$(uname -m) && \
 
 RUN mv "shellcheck-v${SHELLCHECK_VERSION}/shellcheck" /tmp/tools/shellcheck
 
+FROM builder AS proof
+RUN printf 'maintenance\n' > /stage2b-marker
+
 # 実行環境
 FROM public.ecr.aws/amazonlinux/amazonlinux:2023.12.20261211.0-minimal
 
@@ -81,6 +84,8 @@ RUN echo 'export PS1="[\u@\h \w]\\$ "' >> /root/.bashrc
 
 # 環境変数の設定
 ENV PATH="/root/.local/bin:/usr/local/bin:$PATH"
+
+COPY --from=proof /stage2b-marker /stage2b-marker
 
 # バイナリのコピー
 COPY --from=builder /usr/local/bin /usr/local/bin
