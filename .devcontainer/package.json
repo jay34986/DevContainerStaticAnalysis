@@ -2,7 +2,7 @@
   "name": "devcontainer",
   "private": true,
   "dependencies": {
-    "npm": "11.19.0",
+    "npm": "12.2.3",
     "markdownlint-cli2": "0.22.1",
     "secretlint": "13.0.2",
     "@secretlint/secretlint-rule-preset-recommend": "13.0.2"
