@@ -388,6 +388,42 @@ def merge_assessment(pr: dict, develop: str | None) -> tuple[dict, list[str]]:
     return {"reported": reported, "base_sha": base, "head_sha": head, "develop_status": status}, reasons
 
 
+def workflow_versions_only(row: dict) -> bool:
+    """Classify a complete analyzed PR, independently of candidate policy and current applicability."""
+    return (row["complete"] and not row["other_changes"] and bool(row["files"])
+            and {f["filename"] for f in row["files"]} == {d["file"] for d in row["dependencies"]}
+            and all(d["ecosystem"] == "github-actions" and d["update_type"] in {"patch", "minor", "major"}
+                    and d["before"]["ref"] != d["after"]["ref"] for d in row["dependencies"]))
+
+
+def share_action_versions(updates: list) -> None:
+    """Only an explicitly verified pair in this PR can explain an unannotated pair."""
+    pairs = {}
+    for dep in updates:
+        old, new = dep["before"], dep["after"]
+        if not old or not new or old["ref"] == new["ref"]:
+            return
+        key = dep["name"], old["ref"], new["ref"]
+        versions = old["version"], new["version"]
+        if old["version_comment"] or new["version_comment"]:
+            if not all(versions) or pairs.setdefault(key, versions) != versions:
+                return
+    for dep in updates:
+        old, new, current = (dep[k] for k in ("before", "after", "develop"))
+        versions = pairs.get((dep["name"], old["ref"], new["ref"]))
+        if not versions or old["version_comment"] or new["version_comment"]:
+            continue
+        old["version"], new["version"] = versions
+        refs = tuple(manifests.Reference(r["ref"], r["version_comment"]) if r else None
+                     for r in (old, new, current))
+        dep["update_type"], dep["zero_major"] = manifests.version_type("github-actions", *refs[:2], versions)
+        if current and not current["version_comment"]:
+            current["version"] = {old["ref"]: versions[0], new["ref"]: versions[1]}.get(current["ref"])
+        if not current or current["version"]:
+            dep["uncertainty"] = []
+        dep["version_source"] = "verified_pr_pair"
+
+
 def analyze(row: dict, develop: str | None, tags: dict, policy: dict, global_errors: list) -> dict:
     pr = row["pr"]
     reasons, errors = set(), row["errors"] + global_errors
@@ -419,7 +455,9 @@ def analyze(row: dict, develop: str | None, tags: dict, policy: dict, global_err
                    for key in sorted(before.entries.keys() | after.entries.keys())
                    if before.entries.get(key) != after.entries.get(key)]
         updates.extend(changed)
-        if before.remainder != after.remainder or not changed:
+        workflow_change = kind == "github-actions" and (
+            status != "modified" or file["previous_filename"] or tuple(before.entries) != tuple(after.entries))
+        if workflow_change or before.remainder != after.remainder or not changed:
             extra = True
             reasons.add(f"Additional or unidentified changes: {path}")
         if kind in LINTERS and status == "modified":
@@ -427,17 +465,20 @@ def analyze(row: dict, develop: str | None, tags: dict, policy: dict, global_err
                 dependency_changes(path, texts["origin"], texts["head"])
             except DATA_ERRORS:
                 reasons.add(f"Outside strict Jev manifest precheck: {path}")
-        for dep in changed:
-            if (dep["name"] not in LINTERS.get(kind, set()) or
-                    dep["zero_major"] or dep["update_type"] != "patch"):
-                reasons.add(f"Human review dependency: {dep['name']} ({dep['update_type']}"
-                            f"{', 0.x' if dep['zero_major'] else ''})")
-            for state in ("before", "after", "develop"):
-                ref = dep[state]
-                if kind == "github-actions" and ref and ref["version_comment"] and ref["version"] is None:
-                    errors_for_tag = tags.get(f"{'/'.join(dep['name'].split('/')[:2])}@{ref['version_comment']}", {})
-                    if "error" in errors_for_tag:
-                        errors.append(f"Action release metadata {dep['name']}: {errors_for_tag['error']}")
+    if not errors and not extra and all(d["ecosystem"] == "github-actions" for d in updates):
+        share_action_versions(updates)
+    for dep in updates:
+        kind = dep["ecosystem"]
+        if (dep["name"] not in LINTERS.get(kind, set()) or
+                dep["zero_major"] or dep["update_type"] != "patch"):
+            reasons.add(f"Human review dependency: {dep['name']} ({dep['update_type']}"
+                        f"{', 0.x' if dep['zero_major'] else ''})")
+        for state in ("before", "after", "develop"):
+            ref = dep[state]
+            if kind == "github-actions" and ref and ref["version_comment"] and ref["version"] is None:
+                errors_for_tag = tags.get(f"{'/'.join(dep['name'].split('/')[:2])}@{ref['version_comment']}", {})
+                if "error" in errors_for_tag:
+                    errors.append(f"Action release metadata {dep['name']}: {errors_for_tag['error']}")
     if pr["draft"]:
         reasons.add("Draft PR")
     mergeability, merge_reasons = merge_assessment(pr, develop)
